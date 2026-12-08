@@ -77,6 +77,37 @@ fn png_bytes(img: &RgbaImage) -> Vec<u8> {
     v
 }
 
+/// 32-bit BGRA icon image: BITMAPINFOHEADER (double height), bottom-up pixels, AND mask.
+fn dib_bytes(img: &RgbaImage) -> Vec<u8> {
+    let (w, h) = img.dimensions();
+    let mask_row = w.div_ceil(32) * 4;
+    let mut v = Vec::new();
+    for x in [40u32, w, h * 2] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.extend_from_slice(&1u16.to_le_bytes()); // planes
+    v.extend_from_slice(&32u16.to_le_bytes()); // bpp
+    v.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    v.extend_from_slice(&(w * h * 4 + mask_row * h).to_le_bytes());
+    v.extend_from_slice(&[0u8; 16]); // ppm x/y, colors used/important
+    for y in (0..h).rev() {
+        for x in 0..w {
+            let [r, g, b, a] = img.get_pixel(x, y).0;
+            v.extend_from_slice(&[b, g, r, a]);
+        }
+    }
+    for y in (0..h).rev() {
+        let mut row = vec![0u8; mask_row as usize];
+        for x in 0..w {
+            if img.get_pixel(x, y).0[3] == 0 {
+                row[(x / 8) as usize] |= 0x80 >> (x % 8);
+            }
+        }
+        v.extend_from_slice(&row);
+    }
+    v
+}
+
 fn write_ico(path: &str, pngs: &[(u32, Vec<u8>)]) {
     let mut out = Vec::new();
     out.extend_from_slice(&0u16.to_le_bytes());
@@ -104,11 +135,15 @@ fn main() {
     let logo = square_crop(&master, 0.02);
 
     let sizes = [16u32, 20, 24, 32, 40, 48, 64, 128, 256];
-    let pngs: Vec<(u32, Vec<u8>)> = sizes
+    // PNG entries are only understood everywhere at 256px; smaller sizes use classic DIBs.
+    let entries: Vec<(u32, Vec<u8>)> = sizes
         .iter()
-        .map(|&s| (s, png_bytes(&image::imageops::resize(&logo, s, s, FilterType::Lanczos3))))
+        .map(|&s| {
+            let img = image::imageops::resize(&logo, s, s, FilterType::Lanczos3);
+            (s, if s >= 256 { png_bytes(&img) } else { dib_bytes(&img) })
+        })
         .collect();
-    write_ico("assets/icon.ico", &pngs);
+    write_ico("assets/icon.ico", &entries);
     let logo512 = image::imageops::resize(&logo, 512, 512, FilterType::Lanczos3);
     logo512.save("assets/logo-512.png").unwrap();
 
