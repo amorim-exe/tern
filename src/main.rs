@@ -8,6 +8,7 @@ mod input;
 mod render;
 mod status;
 mod tab;
+mod search;
 mod url;
 
 use alacritty_terminal::event::{Event as TermEvent, WindowSize};
@@ -32,7 +33,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::keyboard::ModifiersState;
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowId};
 
 pub enum UserEvent {
@@ -86,6 +87,8 @@ struct App {
     selecting: Option<u64>,
     drag: Option<DividerDrag>,
     hover_url: Option<HoverUrl>,
+    /// Find-in-scrollback box (Ctrl+Shift+F), bound to one pane.
+    search: Option<search::Search>,
     focused: bool,
     /// What the mouse is over in the title bar (for hover effects).
     hover: Option<Hit>,
@@ -138,6 +141,7 @@ impl App {
             selecting: None,
             drag: None,
             hover_url: None,
+            search: None,
             focused: true,
             hover: None,
             pressed: None,
@@ -282,7 +286,13 @@ impl App {
         }
     }
 
-    fn update_title(&self) {
+    /// Called whenever the active tab/pane may have changed: window title, and close
+    /// the search box if its pane is no longer the focused one.
+    fn update_title(&mut self) {
+        let focused = self.tabs.get(self.active).map(|t| t.focused);
+        if self.search.as_ref().is_some_and(|s| Some(s.pane) != focused) {
+            self.search = None;
+        }
         if let (Some(g), Some(t)) = (&self.gfx, self.tabs.get(self.active)) {
             g.window.set_title(t.title());
         }
@@ -510,6 +520,76 @@ impl App {
         self.redraw();
     }
 
+    // ---------- search ----------
+
+    fn open_search(&mut self) {
+        let Some(id) = self.tabs.get(self.active).map(|t| t.focused) else { return };
+        // Seed with a single-line selection, like most editors.
+        let seed = self
+            .active_pane()
+            .and_then(|p| p.term.selection_to_string())
+            .filter(|s| !s.is_empty() && !s.contains('\n'));
+        match (&mut self.search, seed) {
+            (Some(s), Some(seed)) if s.pane == id => s.query = seed,
+            (Some(s), None) if s.pane == id => {}
+            (_, seed) => self.search = Some(search::Search::new(id, seed.unwrap_or_default())),
+        }
+        self.refresh_search();
+    }
+
+    fn refresh_search(&mut self) {
+        let Some(s) = self.search.as_mut() else { return };
+        if let Some(pane) = self.tabs.iter_mut().find_map(|t| t.find_mut(s.pane)) {
+            s.set_query(pane);
+        }
+        self.redraw();
+    }
+
+    fn step_search(&mut self, up: bool) {
+        let Some(s) = self.search.as_mut() else { return };
+        if let Some(pane) = self.tabs.iter_mut().find_map(|t| t.find_mut(s.pane)) {
+            s.step(pane, up);
+        }
+        self.redraw();
+    }
+
+    /// Keys while the search box is open. Returns true if the key was consumed.
+    fn search_key(&mut self, event: &winit::event::KeyEvent) -> bool {
+        if self.search.is_none() {
+            return false;
+        }
+        let shift = self.mods.shift_key();
+        match &event.logical_key {
+            Key::Named(NamedKey::Escape) => {
+                self.search = None;
+                self.redraw();
+            }
+            // Enter / F3 = older match, Shift = newer.
+            Key::Named(NamedKey::Enter | NamedKey::F3) => self.step_search(!shift),
+            Key::Named(NamedKey::ArrowUp) => self.step_search(true),
+            Key::Named(NamedKey::ArrowDown) => self.step_search(false),
+            Key::Named(NamedKey::Backspace) => {
+                let s = self.search.as_mut().unwrap();
+                if self.mods.control_key() {
+                    s.query.clear();
+                } else {
+                    s.query.pop();
+                }
+                self.refresh_search();
+            }
+            // Let shortcuts (tab switching, Ctrl+Shift+F...) through.
+            _ if self.mods.control_key() && !self.mods.alt_key() => return false,
+            _ => {
+                let Some(text) = event.text.as_ref().filter(|t| !t.chars().any(char::is_control)) else {
+                    return true; // swallow other keys; don't type into the shell
+                };
+                self.search.as_mut().unwrap().query.push_str(text);
+                self.refresh_search();
+            }
+        }
+        true
+    }
+
     // ---------- actions ----------
 
     fn run_action(&mut self, action: &str, el: &ActiveEventLoop) -> bool {
@@ -531,6 +611,7 @@ impl App {
             "next_tab" if n > 0 => self.set_active((self.active + 1) % n),
             "prev_tab" if n > 0 => self.set_active((self.active + n - 1) % n),
             "next_theme" => self.next_theme(),
+            "search" => self.open_search(),
             "copy" => self.copy(),
             "paste" => self.paste(),
             "scroll_page_up" | "scroll_page_down" | "scroll_top" | "scroll_bottom" => {
@@ -618,13 +699,28 @@ impl App {
             for (id, rect) in &panes {
                 let Some(pane) = tab.root().find(*id) else { continue };
                 let is_focused = *id == tab.focused;
+                let search = self.search.as_mut().filter(|s| s.pane == *id);
+                let (matches, current) = match search {
+                    Some(s) => {
+                        if s.dirty {
+                            s.recompute(pane);
+                        }
+                        s.visible(pane)
+                    }
+                    None => (Vec::new(), None),
+                };
                 let view = PaneView {
                     rect: *rect,
                     focused: self.focused && is_focused,
                     dim: split && !is_focused && self.cfg.panes.dim_inactive,
                     url: self.hover_url.as_ref().filter(|h| h.pane == *id).map(|h| (h.start, h.end)),
+                    matches,
+                    current,
                 };
                 render::draw_terminal(&mut cv, &mut self.fonts, &self.theme, pane, &view, &self.cfg.cursor.style);
+                if let Some(s) = self.search.as_ref().filter(|s| s.pane == *id) {
+                    search::draw_bar(&mut cv, &mut self.fonts, &self.theme, *rect, s, self.scale);
+                }
             }
             // Divider lines centered in the gaps.
             let line = chrome::blend_color(self.theme.bg, self.theme.fg, 45);
@@ -812,6 +908,9 @@ impl ApplicationHandler<UserEvent> for App {
                 let visible = self.tabs.get(self.active).is_some_and(|t| t.contains(id));
                 if let Some(p) = self.pane_mut(id) {
                     p.feed(&bytes);
+                    if let Some(s) = self.search.as_mut().filter(|s| s.pane == id) {
+                        s.dirty = true;
+                    }
                     if visible {
                         self.redraw();
                     }
@@ -859,12 +958,27 @@ impl ApplicationHandler<UserEvent> for App {
                 if event.state != ElementState::Pressed {
                     return;
                 }
+                if self.search_key(&event) {
+                    return;
+                }
                 if let Some(chord) = input::chord_name(&event, self.mods) {
                     if let Some(action) = self.keybinds.get(&chord).cloned() {
+                        // Paste goes into the search box while it's open.
+                        if action == "paste" && self.search.is_some() {
+                            if let Some(text) = self.clipboard.as_mut().and_then(|c| c.get_text().ok()) {
+                                let line = text.lines().next().unwrap_or("").to_string();
+                                self.search.as_mut().unwrap().query.push_str(&line);
+                                self.refresh_search();
+                            }
+                            return;
+                        }
                         if action != "none" && self.run_action(&action, el) {
                             return;
                         }
                     }
+                }
+                if self.search.is_some() {
+                    return; // never type into the shell while searching
                 }
                 let mods = self.mods;
                 let Some(pane) = self.active_pane_mut() else { return };

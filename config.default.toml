@@ -54,7 +54,7 @@ preset = "tokyo-night"
 # new_tab close_tab next_tab prev_tab goto_tab_1..goto_tab_9 copy paste
 # split_right split_down close_pane focus_left focus_right focus_up focus_down
 # scroll_page_up scroll_page_down scroll_top scroll_bottom
-# font_bigger font_smaller font_reset next_theme none
+# font_bigger font_smaller font_reset next_theme search none
 [keybinds]
 "ctrl+shift+t" = "new_tab"
 "ctrl+shift+w" = "close_pane"
@@ -65,6 +65,7 @@ preset = "tokyo-night"
 "alt+up" = "focus_up"
 "alt+down" = "focus_down"
 "ctrl+alt+t" = "next_theme"
+"ctrl+shift+f" = "search"
 "ctrl+tab" = "next_tab"
 "ctrl+shift+tab" = "prev_tab"
 "ctrl+shift+c" = "copy"

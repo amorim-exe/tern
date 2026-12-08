@@ -164,6 +164,9 @@ pub struct PaneView {
     pub dim: bool,
     /// Hovered link to underline: inclusive grid range.
     pub url: Option<(Point, Point)>,
+    /// Search hits in view, and the selected one.
+    pub matches: Vec<alacritty_terminal::term::search::Match>,
+    pub current: Option<alacritty_terminal::term::search::Match>,
 }
 
 pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, pane: &Pane, v: &PaneView, cursor_style: &str) {
@@ -201,6 +204,11 @@ pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, pane: &P
         }
         if selection.is_some_and(|s| s.contains(cell.point)) {
             bg = theme.selection;
+        }
+        if v.current.as_ref().is_some_and(|m| m.contains(&cell.point)) {
+            (fg, bg) = (theme.bg, theme.accent);
+        } else if v.matches.iter().any(|m| m.contains(&cell.point)) {
+            (fg, bg) = (theme.bg, theme.ansi[3]);
         }
         let link = in_url(cell.point);
         if link {
