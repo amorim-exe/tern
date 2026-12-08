@@ -101,6 +101,9 @@ struct App {
     /// Button pressed down; it fires on release over the same button.
     pressed: Option<Hit>,
     last_caption_click: Option<Instant>,
+    /// Last click in a terminal: when, which pane, which cell, and how many in a row
+    /// (1 = character, 2 = word, 3 = line selection).
+    last_term_click: Option<(Instant, u64, Point, u8)>,
     clipboard: Option<arboard::Clipboard>,
     _watcher: Option<notify::RecommendedWatcher>,
     status: Option<Box<status::Snapshot>>,
@@ -159,6 +162,7 @@ impl App {
             hover: None,
             pressed: None,
             last_caption_click: None,
+            last_term_click: None,
             clipboard: arboard::Clipboard::new().ok(),
             _watcher: watcher,
             status: None,
@@ -1045,8 +1049,19 @@ impl App {
             }
         }
         if let Some((p, side)) = self.point_in(id, x, y) {
+            // Clicks on the same cell within 400 ms count up: 2 selects the word, 3 the line.
+            let clicks = match self.last_term_click {
+                Some((t, pid, lp, n)) if pid == id && lp == p && t.elapsed() < Duration::from_millis(400) => n % 3 + 1,
+                _ => 1,
+            };
+            self.last_term_click = Some((Instant::now(), id, p, clicks));
+            let ty = match clicks {
+                2 => SelectionType::Semantic,
+                3 => SelectionType::Lines,
+                _ => SelectionType::Simple,
+            };
             if let Some(pane) = self.pane_mut(id) {
-                pane.term.selection = Some(Selection::new(SelectionType::Simple, p, side));
+                pane.term.selection = Some(Selection::new(ty, p, side));
             }
             self.selecting = Some(id);
             self.redraw();
