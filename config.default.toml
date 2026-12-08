@@ -8,6 +8,8 @@ padding = 10
 custom_titlebar = true  # tabs + minimize/maximize/close on one line
 tab_bar = true          # show tab bar (always on with custom_titlebar)
 tab_width = 180         # max width of a tab in px
+# Actions to run at launch, e.g. ["split_right"] to always start split.
+startup_actions = []
 
 [font]
 # "builtin" = embedded DejaVu Sans Mono (Menlo-style, like iTerm2).
@@ -36,27 +38,33 @@ time_format = "%Y-%m-%d %H:%M:%S"
 [cursor]
 style = "block"            # block | beam | underline
 
+[panes]
+dim_inactive = true        # fade panes that don't have focus, like iTerm2
+
 [theme]
-background = "#0f111a"
-foreground = "#c0caf5"
-cursor     = "#ff9e64"
-selection  = "#2e3c64"
-tab_bar_bg    = "#0a0c12"
-tab_active_bg = "#1a1d2b"
-tab_active_fg = "#c0caf5"
-tab_inactive_fg = "#565f89"
-ansi = [
-  "#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
-  "#414868", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5",
-]
+# Presets: tokyo-night | ubuntu | macos | darcula | dracula   (Ctrl+Alt+T cycles live)
+preset = "tokyo-night"
+# Override any color of the preset, e.g.:
+# background = "#101010"
+# accent = "#ff79c6"
+# window_buttons = "macos"   # windows | macos (traffic lights)
+# ansi = [ 16 colors ]
 
 # Your bindings are merged over the defaults. Actions:
 # new_tab close_tab next_tab prev_tab goto_tab_1..goto_tab_9 copy paste
+# split_right split_down close_pane focus_left focus_right focus_up focus_down
 # scroll_page_up scroll_page_down scroll_top scroll_bottom
-# font_bigger font_smaller font_reset none
+# font_bigger font_smaller font_reset next_theme none
 [keybinds]
 "ctrl+shift+t" = "new_tab"
-"ctrl+shift+w" = "close_tab"
+"ctrl+shift+w" = "close_pane"
+"ctrl+shift+d" = "split_right"
+"ctrl+shift+e" = "split_down"
+"alt+left" = "focus_left"
+"alt+right" = "focus_right"
+"alt+up" = "focus_up"
+"alt+down" = "focus_down"
+"ctrl+alt+t" = "next_theme"
 "ctrl+tab" = "next_tab"
 "ctrl+shift+tab" = "prev_tab"
 "ctrl+shift+c" = "copy"

@@ -1,0 +1,15 @@
+# macOS: light Terminal.app look with traffic-light window buttons
+background = "#ffffff"
+foreground = "#1d1d1f"
+cursor     = "#7f7f7f"
+accent     = "#007aff"
+selection  = "#b4d5fe"
+tab_bar_bg      = "#e8e6e8"
+tab_active_bg   = "#ffffff"
+tab_active_fg   = "#1d1d1f"
+tab_inactive_fg = "#6e6e73"
+window_buttons  = "macos"
+ansi = [
+  "#000000", "#c23621", "#25bc24", "#adad27", "#492ee1", "#d338d3", "#33bbc8", "#cbcccd",
+  "#818383", "#fc391f", "#31e722", "#eaec23", "#5833ff", "#f935f8", "#14f0f0", "#e9ebeb",
+]

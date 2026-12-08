@@ -36,6 +36,8 @@ pub struct Layout {
     /// Width of one window button (0 when using the native title bar).
     pub btn_w: i32,
     pub custom: bool,
+    /// macOS-style traffic lights on the left instead of Windows buttons on the right.
+    pub mac: bool,
     pub maximized: bool,
 }
 
@@ -49,8 +51,8 @@ impl Layout {
     pub fn plus_w(&self) -> i32 {
         self.tab_bar_h
     }
-    fn buttons_x(&self) -> i32 {
-        self.w - 3 * self.btn_w
+    pub fn buttons_x(&self) -> i32 {
+        if self.mac { self.s(10.0) } else { self.w - 3 * self.btn_w }
     }
     /// Close "x" area inside a tab.
     fn tab_close_rect(&self, i: i32) -> (i32, i32, i32, i32) {
@@ -87,7 +89,7 @@ impl Layout {
         if y >= self.tab_bar_h {
             return Hit::Terminal;
         }
-        if self.custom && x >= self.buttons_x() {
+        if self.custom && x >= self.buttons_x() && x < self.buttons_x() + 3 * self.btn_w {
             return match (x - self.buttons_x()) / self.btn_w.max(1) {
                 0 => Hit::Minimize,
                 1 => Hit::Maximize,
@@ -109,7 +111,7 @@ impl Layout {
     }
 }
 
-fn blend_color(a: u32, b: u32, alpha: u32) -> u32 {
+pub fn blend_color(a: u32, b: u32, alpha: u32) -> u32 {
     let mix = |s: u32| {
         let (ca, cb) = ((a >> s) & 0xff, (b >> s) & 0xff);
         ((cb * alpha + ca * (255 - alpha)) / 255) << s
@@ -141,7 +143,7 @@ pub fn draw(
         return;
     }
     let bar = theme.tab_bar_bg;
-    let hover_bg = blend_color(bar, 0xffffff, 22);
+    let hover_bg = blend_color(bar, theme.tab_active_fg, 22);
     let icon = if focused { theme.tab_active_fg } else { theme.tab_inactive_fg };
     let th = l.s(1.0).max(1);
     cv.fill(0, 0, l.w, l.tab_bar_h, bar);
@@ -162,18 +164,19 @@ pub fn draw(
         };
         cv.fill(x, top, l.tab_w - th, l.tab_bar_h - top, bg);
         if is_active {
-            cv.fill(x, top, l.tab_w - th, l.s(2.0), theme.cursor);
+            cv.fill(x, top, l.tab_w - th, l.s(2.0), theme.accent);
         } else if i + 1 != active {
             // separator between inactive tabs
-            cv.fill(x + l.tab_w - th, top + l.s(8.0), th, l.tab_bar_h - top - l.s(16.0), blend_color(bar, 0xffffff, 30));
+            cv.fill(x + l.tab_w - th, top + l.s(8.0), th, l.tab_bar_h - top - l.s(16.0), blend_color(bar, theme.tab_active_fg, 30));
         }
-        let name = tab.title.rsplit(['\\', '/']).next().unwrap_or(&tab.title);
+        let title = tab.title();
+        let name = title.rsplit(['\\', '/']).next().unwrap_or(title);
         let name = name.strip_suffix(".exe").unwrap_or(name);
         let (cx, cy, cw, ch) = l.tab_close_rect(i as i32);
         cv.text(fonts, name, x + l.s(12.0), text_y, cx - l.s(4.0), fg);
         if is_active || hovered {
             if hover == Some(Hit::TabClose(i)) {
-                cv.fill(cx, cy, cw, ch, blend_color(bg, 0xffffff, 35));
+                cv.fill(cx, cy, cw, ch, blend_color(bg, theme.tab_active_fg, 35));
             }
             draw_x(cv, cx + cw / 2, cy + ch / 2, l.s(4.0), th, fg);
         }
@@ -192,11 +195,15 @@ pub fn draw(
 
     // Config errors
     if let Some(err) = error {
-        let end = if l.custom { l.buttons_x() } else { l.w };
+        let end = if l.custom && !l.mac { l.buttons_x() } else { l.w };
         cv.text(fonts, err, px + pw + l.s(8.0), text_y, end - l.s(8.0), theme.ansi[1]);
     }
 
     if !l.custom {
+        return;
+    }
+    if l.mac {
+        draw_traffic_lights(cv, theme, l, hover, focused);
         return;
     }
     // Window buttons: minimize, maximize/restore, close
@@ -237,4 +244,31 @@ fn outline(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, th: i32, color: u32)
     cv.fill(x, y + h, w + th, th, color);
     cv.fill(x, y, th, h, color);
     cv.fill(x + w, y, th, h, color);
+}
+
+/// macOS-style close/minimize/zoom circles. Hovering the group reveals the symbols.
+fn draw_traffic_lights(cv: &mut Canvas, theme: &Theme, l: &Layout, hover: Option<Hit>, focused: bool) {
+    let group_hover = matches!(hover, Some(Hit::Close | Hit::Minimize | Hit::Maximize));
+    let r = 6.0 * l.scale as f32;
+    let cy = l.tab_bar_h as f32 / 2.0;
+    let th = l.s(1.0).max(1);
+    let half = l.s(3.0);
+    let inactive = blend_color(theme.tab_bar_bg, theme.tab_active_fg, 60);
+    // macOS order: close, minimize, zoom
+    for (k, (hit, color)) in [(Hit::Close, 0xff5f57), (Hit::Minimize, 0xfebc2e), (Hit::Maximize, 0x28c840)].into_iter().enumerate() {
+        let cx = (l.buttons_x() + k as i32 * l.btn_w) as f32 + l.btn_w as f32 / 2.0;
+        cv.circle(cx, cy, r, if focused || group_hover { color } else { inactive });
+        if group_hover {
+            let (ix, iy) = (cx as i32, cy as i32);
+            let sym = 0x4d0000 | (color & 0x00ff00) / 3;
+            match hit {
+                Hit::Close => draw_x(cv, ix, iy, half, th, sym),
+                Hit::Minimize => cv.fill(ix - half, iy, 2 * half + th, th, sym),
+                _ => {
+                    cv.fill(ix - half, iy, 2 * half + th, th, sym);
+                    cv.fill(ix, iy - half, th, 2 * half + th, sym);
+                }
+            }
+        }
+    }
 }

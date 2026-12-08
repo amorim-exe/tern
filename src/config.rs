@@ -11,7 +11,8 @@ pub struct Config {
     pub terminal: TerminalCfg,
     pub cursor: CursorCfg,
     pub status_bar: StatusBarCfg,
-    pub theme: ThemeCfg,
+    pub panes: PanesCfg,
+    pub theme: ThemeSel,
     pub keybinds: HashMap<String, String>,
 }
 
@@ -23,6 +24,7 @@ pub struct WindowCfg {
     pub custom_titlebar: bool,
     pub tab_bar: bool,
     pub tab_width: u32,
+    pub startup_actions: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -39,6 +41,11 @@ pub struct TerminalCfg {
     pub shell: String,
     pub args: Vec<String>,
     pub scrollback: usize,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct PanesCfg {
+    pub dim_inactive: bool,
 }
 
 #[derive(Deserialize, Clone)]
@@ -61,26 +68,68 @@ pub struct ThemeCfg {
     pub background: String,
     pub foreground: String,
     pub cursor: String,
+    pub accent: String,
     pub selection: String,
     pub tab_bar_bg: String,
     pub tab_active_bg: String,
     pub tab_active_fg: String,
     pub tab_inactive_fg: String,
+    pub window_buttons: String,
     pub ansi: Vec<String>,
 }
+
+/// `[theme]` in config.toml: a preset name plus optional per-color overrides.
+#[derive(Deserialize, Clone, PartialEq)]
+pub struct ThemeSel {
+    pub preset: String,
+    #[serde(flatten)]
+    pub overrides: toml::Table,
+}
+
+/// Built-in theme presets (name, TOML).
+pub const PRESETS: &[(&str, &str)] = &[
+    ("tokyo-night", include_str!("../themes/tokyo-night.toml")),
+    ("ubuntu", include_str!("../themes/ubuntu.toml")),
+    ("macos", include_str!("../themes/macos.toml")),
+    ("darcula", include_str!("../themes/darcula.toml")),
+    ("dracula", include_str!("../themes/dracula.toml")),
+];
 
 /// Theme with colors parsed to 0x00RRGGBB.
 #[derive(Clone)]
 pub struct Theme {
+    pub name: String,
     pub bg: u32,
     pub fg: u32,
     pub cursor: u32,
+    pub accent: u32,
     pub selection: u32,
     pub tab_bar_bg: u32,
     pub tab_active_bg: u32,
     pub tab_active_fg: u32,
     pub tab_inactive_fg: u32,
+    /// Draw macOS-style traffic-light buttons on the left.
+    pub mac_buttons: bool,
     pub ansi: [u32; 16],
+}
+
+impl ThemeSel {
+    /// Build the theme: preset colors, then the user's overrides on top.
+    pub fn resolve(&self, preset: &str) -> Result<Theme, String> {
+        let (name, text) = PRESETS
+            .iter()
+            .find(|(n, _)| *n == preset)
+            .ok_or_else(|| {
+                let names: Vec<&str> = PRESETS.iter().map(|(n, _)| *n).collect();
+                format!("unknown theme '{preset}' (have: {})", names.join(", "))
+            })?;
+        let mut table: toml::Table = toml::from_str(text).expect("built-in theme is valid");
+        merge(&mut table, self.overrides.clone());
+        let cfg: ThemeCfg = toml::Value::Table(table).try_into().map_err(|e| format!("theme: {e}"))?;
+        let mut theme = Theme::from_cfg(&cfg)?;
+        theme.name = name.to_string();
+        Ok(theme)
+    }
 }
 
 pub fn parse_hex(s: &str) -> Result<u32, String> {
@@ -101,9 +150,12 @@ impl Theme {
             ansi[i] = parse_hex(c)?;
         }
         Ok(Theme {
+            name: String::new(),
             bg: parse_hex(&t.background)?,
             fg: parse_hex(&t.foreground)?,
             cursor: parse_hex(&t.cursor)?,
+            accent: parse_hex(&t.accent)?,
+            mac_buttons: t.window_buttons == "macos",
             selection: parse_hex(&t.selection)?,
             tab_bar_bg: parse_hex(&t.tab_bar_bg)?,
             tab_active_bg: parse_hex(&t.tab_active_bg)?,
@@ -131,13 +183,17 @@ impl Theme {
     }
 }
 
-pub fn config_dir() -> PathBuf {
+/// `MYTERM_CONFIG` points at another config file (portable setups, testing).
+pub fn config_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("MYTERM_CONFIG") {
+        return PathBuf::from(p);
+    }
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    base.join("myterm")
+    base.join("myterm").join("config.toml")
 }
 
-pub fn config_path() -> PathBuf {
-    config_dir().join("config.toml")
+pub fn config_dir() -> PathBuf {
+    config_path().parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn merge(base: &mut toml::Table, over: toml::Table) {
@@ -171,12 +227,12 @@ pub fn load() -> Result<Loaded, String> {
     let config: Config = toml::Value::Table(table)
         .try_into()
         .map_err(|e| format!("config.toml: {e}"))?;
-    let theme = Theme::from_cfg(&config.theme)?;
+    let theme = config.theme.resolve(&config.theme.preset)?;
     Ok(Loaded { config, theme })
 }
 
 pub fn load_defaults() -> Loaded {
     let config: Config = toml::from_str(DEFAULT_CONFIG).expect("default config is valid");
-    let theme = Theme::from_cfg(&config.theme).expect("default theme is valid");
+    let theme = config.theme.resolve(&config.theme.preset).expect("default theme is valid");
     Loaded { config, theme }
 }

@@ -1,6 +1,7 @@
 use crate::config::Theme;
 use crate::font::Fonts;
-use crate::tab::Tab;
+use crate::tab::{Pane, Rect};
+use alacritty_terminal::index::Point;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::term::cell::Flags;
@@ -24,6 +25,21 @@ impl Canvas<'_> {
         }
         for row in y0..y1 {
             self.buf[row * self.w + x0..row * self.w + x1].fill(color);
+        }
+    }
+
+    /// Anti-aliased filled circle.
+    pub fn circle(&mut self, cx: f32, cy: f32, r: f32, color: u32) {
+        let (x0, x1) = ((cx - r - 1.0).floor() as i32, (cx + r + 1.0).ceil() as i32);
+        let (y0, y1) = ((cy - r - 1.0).floor() as i32, (cy + r + 1.0).ceil() as i32);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+                let cov = (r + 0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    self.blend(x, y, 1, 1, color, (cov * 255.0) as u32);
+                }
+            }
         }
     }
 
@@ -139,19 +155,30 @@ fn resolve(c: Color, colors: &Colors, theme: &Theme) -> u32 {
 
 pub use crate::chrome::Layout;
 
-pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, tab: &Tab, l: &Layout, cursor_style: &str, focused: bool) {
+/// How to draw one pane.
+pub struct PaneView {
+    pub rect: Rect,
+    /// Pane has keyboard focus and the window is focused.
+    pub focused: bool,
+    /// Fade this pane (inactive split).
+    pub dim: bool,
+    /// Hovered link to underline: inclusive grid range.
+    pub url: Option<(Point, Point)>,
+}
+
+pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, pane: &Pane, v: &PaneView, cursor_style: &str) {
     let cw = fonts.cell_w as i32;
     let ch = fonts.cell_h as i32;
-    let ox = l.pad;
-    let oy = l.tab_bar_h + l.pad;
-    let content = tab.term.renderable_content();
+    let (ox, oy) = (v.rect.x, v.rect.y);
+    let content = pane.term.renderable_content();
     let colors = content.colors;
     let offset = content.display_offset as i32;
     let selection = content.selection;
     let default_bg = named(NamedColor::Background, colors, theme);
+    let in_url = |p: Point| v.url.is_some_and(|(a, b)| p >= a && p <= b);
 
-    // Background for the whole terminal area (honors OSC 11 background changes).
-    cv.fill(0, l.tab_bar_h, cv.w as i32, cv.h as i32 - l.tab_bar_h, default_bg);
+    // Pane background (honors OSC 11 background changes).
+    cv.fill(v.rect.x, v.rect.y, v.rect.w, v.rect.h, default_bg);
 
     for cell in content.display_iter {
         let flags = cell.flags;
@@ -175,6 +202,10 @@ pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, tab: &Ta
         if selection.is_some_and(|s| s.contains(cell.point)) {
             bg = theme.selection;
         }
+        let link = in_url(cell.point);
+        if link {
+            fg = theme.accent;
+        }
         if bg != default_bg {
             cv.fill(x, y, width, ch, bg);
         }
@@ -185,7 +216,7 @@ pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, tab: &Ta
         if cell.c != ' ' && cell.c != '\t' && !crate::builtin::draw(cv, cell.c, x, y, cw, ch, fg) {
             cv.glyph(fonts, cell.c, bold, x, y + fonts.baseline, fg, (y, y + ch));
         }
-        if flags.intersects(Flags::ALL_UNDERLINES) {
+        if link || flags.intersects(Flags::ALL_UNDERLINES) {
             cv.fill(x, y + fonts.baseline + 2, width, 1, fg);
         }
         if flags.contains(Flags::STRIKEOUT) {
@@ -193,20 +224,40 @@ pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, tab: &Ta
         }
     }
 
-    // Cursor
-    let cursor = content.cursor;
-    if !content.mode.contains(TermMode::SHOW_CURSOR) || matches!(cursor.shape, CursorShape::Hidden) {
+    draw_cursor(cv, fonts, theme, pane, v, cursor_style, ox, oy, default_bg, &content.mode, content.cursor, offset);
+
+    if v.dim {
+        cv.blend(v.rect.x, v.rect.y, v.rect.w, v.rect.h, default_bg, 110);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_cursor(
+    cv: &mut Canvas,
+    fonts: &mut Fonts,
+    theme: &Theme,
+    pane: &Pane,
+    v: &PaneView,
+    cursor_style: &str,
+    ox: i32,
+    oy: i32,
+    default_bg: u32,
+    mode: &TermMode,
+    cursor: alacritty_terminal::term::RenderableCursor,
+    offset: i32,
+) {
+    let (cw, ch) = (fonts.cell_w as i32, fonts.cell_h as i32);
+    if !mode.contains(TermMode::SHOW_CURSOR) || matches!(cursor.shape, CursorShape::Hidden) {
         return;
     }
     let row = cursor.point.line.0 + offset;
-    let rows = tab.term.screen_lines() as i32;
-    if row < 0 || row >= rows {
+    if row < 0 || row >= pane.term.screen_lines() as i32 {
         return;
     }
     let x = ox + cursor.point.column.0 as i32 * cw;
     let y = oy + row * ch;
-    let cc = named(NamedColor::Cursor, colors, theme);
-    let style = if focused { cursor_style } else { "hollow" };
+    let cc = named(NamedColor::Cursor, pane.term.colors(), theme);
+    let style = if v.focused { cursor_style } else { "hollow" };
     match style {
         "beam" => cv.fill(x, y, 2, ch, cc),
         "underline" => cv.fill(x, y + ch - 2, cw, 2, cc),
@@ -218,8 +269,8 @@ pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, tab: &Ta
         }
         _ => {
             cv.fill(x, y, cw, ch, cc);
-            let cell = &tab.term.grid()[cursor.point];
-            if cell.c != ' ' {
+            let cell = &pane.term.grid()[cursor.point];
+            if cell.c != ' ' && !crate::builtin::draw(cv, cell.c, x, y, cw, ch, default_bg) {
                 let bold = cell.flags.contains(Flags::BOLD);
                 cv.glyph(fonts, cell.c, bold, x, y + fonts.baseline, default_bg, (y, y + ch));
             }

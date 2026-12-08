@@ -1,0 +1,15 @@
+# Darcula: JetBrains IDE dark
+background = "#2b2b2b"
+foreground = "#a9b7c6"
+cursor     = "#bbbbbb"
+accent     = "#4a88c7"
+selection  = "#214283"
+tab_bar_bg      = "#3c3f41"
+tab_active_bg   = "#2b2b2b"
+tab_active_fg   = "#bbbbbb"
+tab_inactive_fg = "#808080"
+window_buttons  = "windows"
+ansi = [
+  "#000000", "#ff6b68", "#a8c023", "#d6bf55", "#5394ec", "#ae8abe", "#299999", "#999999",
+  "#555555", "#ff8785", "#b5d33d", "#ffff00", "#7eaef1", "#ff99ff", "#6cdada", "#ffffff",
+]
