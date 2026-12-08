@@ -109,6 +109,8 @@ struct App {
     /// Last click in a terminal: when, which pane, which cell, and how many in a row
     /// (1 = character, 2 = word, 3 = line selection).
     last_term_click: Option<(Instant, u64, Point, u8)>,
+    /// When the bell last made a sound (a burst of BELs beeps once).
+    last_beep: Option<Instant>,
     clipboard: Option<arboard::Clipboard>,
     _watcher: Option<notify::RecommendedWatcher>,
     status: Option<Box<status::Snapshot>>,
@@ -170,6 +172,7 @@ impl App {
             pressed: None,
             last_caption_click: None,
             last_term_click: None,
+            last_beep: None,
             clipboard: arboard::Clipboard::new().ok(),
             _watcher: watcher,
             status: None,
@@ -1029,7 +1032,8 @@ impl App {
                 g.window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
             }
         }
-        if bell.sound {
+        if bell.sound && self.last_beep.is_none_or(|t| t.elapsed() >= Duration::from_millis(200)) {
+            self.last_beep = Some(Instant::now());
             beep();
         }
     }

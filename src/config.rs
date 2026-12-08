@@ -238,9 +238,13 @@ impl TerminalCfg {
 /// Wraps the user's prompt (after their profile loaded it) so every prompt also emits
 /// OSC 9;9 with the current directory, like Windows Terminal's recipe. PowerShell's
 /// `cd` doesn't change the process cwd, so this is the only way to know it.
+/// `$?` is saved first and a failure re-created right before calling the user's prompt,
+/// so prompts that show the last command's status (oh-my-posh, starship) still see it.
 const PS_INTEGRATION: &str = r#"$global:__TernPrompt = $function:prompt
 function global:prompt {
+  $ok = $?
   $l = $executionContext.SessionState.Path.CurrentLocation
+  if (-not $ok) { Write-Error '' -ErrorAction Ignore }
   $p = & $global:__TernPrompt
   if ($l.Provider.Name -eq 'FileSystem') { "$([char]27)]9;9;`"$($l.ProviderPath)`"$([char]27)\" + $p } else { $p }
 }"#;
@@ -435,6 +439,27 @@ mod shell_tests {
         assert_eq!(encode_ps("a"), "YQA=");
         assert_eq!(encode_ps("ab"), "YQBiAA==");
         assert_eq!(encode_ps("abc"), "YQBiAGMA");
+    }
+
+    /// The prompt wrapper must keep `$?` for the user's prompt, and add the OSC 9;9 report.
+    /// Starts PowerShell, so run it with `cargo test -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn powershell_wrapper_keeps_last_status() {
+        let script = format!(
+            "function global:prompt {{ \"ok=$?\" }}\n{}\nGet-Item C:\\nope -ErrorAction SilentlyContinue\n(prompt)\nGet-Item C:\\ | Out-Null\n(prompt)",
+            super::PS_INTEGRATION
+        );
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encode_ps(&script)])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let lines: Vec<&str> = text.lines().filter(|l| l.contains("ok=")).collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(lines[0].starts_with("\x1b]9;9;\"") && lines[0].ends_with("ok=False"), "{text:?}");
+        assert!(lines[1].ends_with("ok=True"), "{text:?}");
     }
 
     #[test]
