@@ -97,6 +97,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          # Installers only (not the linux-screenshot artifact).
+          pattern: "{windows,linux}"
           path: dist
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
