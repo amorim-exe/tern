@@ -1,15 +1,80 @@
-//! Renders assets/logo.svg into PNGs, a multi-size Windows .ico and a wordmark banner.
+//! Turns assets/myterm.png (the master logo) into a multi-size Windows .ico,
+//! assets/logo-512.png and the assets/wordmark.png banner.
 //! Run from the repo root:  cargo run --release --manifest-path tools/icongen/Cargo.toml
-use resvg::tiny_skia::{Pixmap, Transform};
+use image::imageops::FilterType;
+use image::{Rgba, RgbaImage};
+use resvg::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use resvg::usvg::{FontdbResolver, Options, Resolvers, Tree};
+use std::collections::VecDeque;
 use std::fs;
+use std::io::Cursor;
 
-fn render(tree: &Tree, w: u32, h: u32) -> Pixmap {
-    let mut pm = Pixmap::new(w, h).unwrap();
-    let s = tree.size();
-    let scale = (w as f32 / s.width()).min(h as f32 / s.height());
-    resvg::render(tree, Transform::from_scale(scale, scale), &mut pm.as_mut());
-    pm
+/// The master has an opaque white background: flood-fill it from the edges and turn it
+/// transparent, un-blending the anti-aliased rim against the tile's border color.
+fn cut_background(img: &mut RgbaImage) {
+    let (w, h) = img.dimensions();
+    let edge_gray = |p: &Rgba<u8>| {
+        let [r, g, b, _] = p.0;
+        let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+        mx - mn < 24 && mn > 61
+    };
+    let mut seen = vec![false; (w * h) as usize];
+    let mut q = VecDeque::new();
+    for x in 0..w {
+        q.push_back((x, 0));
+        q.push_back((x, h - 1));
+    }
+    for y in 0..h {
+        q.push_back((0, y));
+        q.push_back((w - 1, y));
+    }
+    while let Some((x, y)) = q.pop_front() {
+        let i = (y * w + x) as usize;
+        if seen[i] || !edge_gray(img.get_pixel(x, y)) {
+            continue;
+        }
+        seen[i] = true;
+        let p = img.get_pixel_mut(x, y);
+        let v = (p.0[0] as u32 + p.0[1] as u32 + p.0[2] as u32) / 3;
+        // pixel = a*rim + (1-a)*white, with rim = #333333
+        let a = ((255 - v.min(255)) * 255 / (255 - 0x33)).min(255);
+        *p = Rgba([0x33, 0x33, 0x33, a as u8]);
+        if x > 0 { q.push_back((x - 1, y)); }
+        if y > 0 { q.push_back((x, y - 1)); }
+        if x + 1 < w { q.push_back((x + 1, y)); }
+        if y + 1 < h { q.push_back((x, y + 1)); }
+    }
+}
+
+/// Crop to the visible tile and center it on a square canvas with a small margin.
+fn square_crop(img: &RgbaImage, margin: f32) -> RgbaImage {
+    let (w, h) = img.dimensions();
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for (x, y, p) in img.enumerate_pixels() {
+        if p.0[3] > 8 {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    let side = (x1 - x0 + 1).max(y1 - y0 + 1);
+    let full = (side as f32 * (1.0 + 2.0 * margin)).round() as u32;
+    let mut out = RgbaImage::new(full, full);
+    let ox = (full - (x1 - x0 + 1)) / 2;
+    let oy = (full - (y1 - y0 + 1)) / 2;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            out.put_pixel(ox + x - x0, oy + y - y0, *img.get_pixel(x, y));
+        }
+    }
+    out
+}
+
+fn png_bytes(img: &RgbaImage) -> Vec<u8> {
+    let mut v = Vec::new();
+    img.write_to(&mut Cursor::new(&mut v), image::ImageFormat::Png).unwrap();
+    v
 }
 
 fn write_ico(path: &str, pngs: &[(u32, Vec<u8>)]) {
@@ -34,33 +99,33 @@ fn write_ico(path: &str, pngs: &[(u32, Vec<u8>)]) {
 }
 
 fn main() {
-    let fonts = FontdbResolver::system();
-    let resolvers = Resolvers { font: &fonts, ..Resolvers::default() };
-    let opt = Options::default();
-
-    let svg = fs::read_to_string("assets/logo.svg").expect("run from repo root");
-    let tree = Tree::from_str(&svg, &opt, &resolvers).unwrap();
+    let mut master = image::open("assets/myterm.png").expect("run from repo root").to_rgba8();
+    cut_background(&mut master);
+    let logo = square_crop(&master, 0.02);
 
     let sizes = [16u32, 20, 24, 32, 40, 48, 64, 128, 256];
-    let pngs: Vec<(u32, Vec<u8>)> = sizes.iter().map(|&s| (s, render(&tree, s, s).encode_png().unwrap())).collect();
+    let pngs: Vec<(u32, Vec<u8>)> = sizes
+        .iter()
+        .map(|&s| (s, png_bytes(&image::imageops::resize(&logo, s, s, FilterType::Lanczos3))))
+        .collect();
     write_ico("assets/icon.ico", &pngs);
-    fs::write("assets/logo-512.png", render(&tree, 512, 512).encode_png().unwrap()).unwrap();
+    let logo512 = image::imageops::resize(&logo, 512, 512, FilterType::Lanczos3);
+    logo512.save("assets/logo-512.png").unwrap();
 
-    // Wordmark: icon + name, reusing the logo body inside a wider canvas.
-    let inner = svg
-        .split_once('>')
-        .map(|(_, rest)| rest.trim_end().trim_end_matches("</svg>"))
-        .unwrap();
-    let wordmark = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300">
-  <rect width="1000" height="300" rx="36" fill="#0f111a"/>
-  <g transform="translate(40,40) scale(0.859)">{inner}</g>
-  <text x="300" y="168" font-family="Segoe UI" font-weight="600" font-size="112" fill="#c0caf5" letter-spacing="-2">myterm</text>
-  <text x="304" y="228" font-family="Segoe UI" font-size="34" fill="#565f89" letter-spacing="6">FAST · TINY · YOURS</text>
-</svg>"##
-    );
-    let wtree = Tree::from_str(&wordmark, &opt, &resolvers).unwrap();
-    fs::write("assets/wordmark.png", render(&wtree, 1000, 300).encode_png().unwrap()).unwrap();
+    // Wordmark: banner + text rendered by resvg, logo composited on the left.
+    let fonts = FontdbResolver::system();
+    let resolvers = Resolvers { font: &fonts, ..Resolvers::default() };
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300">
+  <rect width="1000" height="300" rx="36" fill="#0b1220"/>
+  <text x="300" y="168" font-family="Segoe UI" font-weight="600" font-size="112" fill="#e6edf3" letter-spacing="-2">myterm</text>
+  <text x="304" y="228" font-family="Segoe UI" font-size="34" fill="#00dd00" letter-spacing="6">FAST · TINY · YOURS</text>
+</svg>"##;
+    let tree = Tree::from_str(svg, &Options::default(), &resolvers).unwrap();
+    let mut banner = Pixmap::new(1000, 300).unwrap();
+    resvg::render(&tree, Transform::identity(), &mut banner.as_mut());
+    let icon = Pixmap::decode_png(&png_bytes(&image::imageops::resize(&logo, 230, 230, FilterType::Lanczos3))).unwrap();
+    banner.draw_pixmap(40, 35, icon.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    fs::write("assets/wordmark.png", banner.encode_png().unwrap()).unwrap();
 
     println!("wrote assets/icon.ico, assets/logo-512.png, assets/wordmark.png");
 }
