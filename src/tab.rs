@@ -51,6 +51,8 @@ pub struct SpawnOpts<'a> {
     pub shell: &'a str,
     pub args: &'a [String],
     pub scrollback: usize,
+    /// Start directory (None = inherit).
+    pub cwd: Option<std::path::PathBuf>,
 }
 
 impl Pane {
@@ -68,8 +70,8 @@ impl Pane {
         for a in opts.args {
             cmd.arg(a);
         }
-        if let Some(home) = std::env::var_os("USERPROFILE") {
-            cmd.cwd(home);
+        if let Some(dir) = opts.cwd {
+            cmd.cwd(dir);
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");

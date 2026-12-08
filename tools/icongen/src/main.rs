@@ -147,6 +147,14 @@ fn main() {
     let logo512 = image::imageops::resize(&logo, 512, 512, FilterType::Lanczos3);
     logo512.save("assets/logo-512.png").unwrap();
 
+    // Linux: hicolor theme icons for the .desktop entry, and raw RGBA for the X11 window icon.
+    for s in [32u32, 48, 64, 128, 256] {
+        let dir = format!("packaging/linux/icons/{s}x{s}");
+        fs::create_dir_all(&dir).unwrap();
+        image::imageops::resize(&logo, s, s, FilterType::Lanczos3).save(format!("{dir}/myterm.png")).unwrap();
+    }
+    fs::write("assets/icon-64.rgba", image::imageops::resize(&logo, 64, 64, FilterType::Lanczos3).into_raw()).unwrap();
+
     // Wordmark: banner + text rendered by resvg, logo composited on the left.
     let fonts = FontdbResolver::system();
     let resolvers = Resolvers { font: &fonts, ..Resolvers::default() };
@@ -162,5 +170,5 @@ fn main() {
     banner.draw_pixmap(40, 35, icon.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     fs::write("assets/wordmark.png", banner.encode_png().unwrap()).unwrap();
 
-    println!("wrote assets/icon.ico, assets/logo-512.png, assets/wordmark.png");
+    println!("wrote assets/icon.ico, logo-512.png, wordmark.png, icon-64.rgba, packaging/linux/icons");
 }

@@ -113,6 +113,20 @@ pub fn open(url: &str) {
         let (op, file) = (wide("open"), wide(url));
         ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
     }
+    #[cfg(not(windows))]
+    {
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let child = std::process::Command::new(opener)
+            .arg(url)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        // Reap it in the background so it doesn't linger as a zombie.
+        if let Ok(mut c) = child {
+            std::thread::spawn(move || c.wait());
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,103 @@
+# Builds installers for Windows and Linux.
+#  - Run manually (Actions tab -> "release" -> Run workflow) to get them as build artifacts.
+#  - Push a tag like v0.1.0 to also publish them on a GitHub Release.
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --release
+      - name: Build
+        run: cargo build --release
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Package (installer + portable zip)
+        shell: pwsh
+        run: ./packaging/windows/build-installer.ps1 -NoBuild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  linux:
+    # Oldest supported runner -> binary works on older glibc too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+      - name: Test
+        run: cargo test --release -- --nocapture
+      - name: Build
+        run: cargo build --release
+      - name: Smoke test (starts under a virtual X server)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 imagemagick >/dev/null
+          ./target/release/myterm --version
+          xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
+            ./target/release/myterm & pid=$!
+            sleep 5
+            import -window root linux-screenshot.png
+            kill -0 $pid && kill $pid'
+      - name: Package (.deb + .tar.gz)
+        run: |
+          set -eu
+          ver=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          mkdir -p dist
+          cargo deb --no-build -o "dist/myterm_${ver}_amd64.deb"
+          name="myterm-${ver}-linux-x86_64"
+          mkdir -p "$name"
+          cp target/release/myterm packaging/linux/myterm.desktop packaging/linux/install.sh \
+             README.md config.default.toml assets/fonts/DejaVu-LICENSE.txt "$name/"
+          cp -r packaging/linux/icons "$name/"
+          chmod +x "$name/install.sh" "$name/myterm"
+          tar -czf "dist/$name.tar.gz" "$name"
+          # Check the install script round-trips into a scratch prefix.
+          "./$name/install.sh" --prefix="$PWD/prefix-test"
+          test -x prefix-test/bin/myterm
+          "./$name/install.sh" --prefix="$PWD/prefix-test" --uninstall
+          test ! -e prefix-test/bin/myterm
+          dpkg-deb --info "dist/myterm_${ver}_amd64.deb"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-screenshot
+          path: linux-screenshot.png
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -41,7 +41,7 @@ pub fn spawn(cfg: Arc<Mutex<StatusBarCfg>>, proxy: EventLoopProxy<UserEvent>) {
             loop {
                 let (enabled, interval, disk) = {
                     let c = cfg.lock().unwrap();
-                    (c.enabled, c.interval_ms.max(250), c.disk.clone())
+                    (c.enabled, c.interval_ms.max(250), crate::config::resolve_disk(&c.disk))
                 };
                 if enabled {
                     // Network changes rarely: refresh it every ~5 s.
@@ -348,7 +348,194 @@ mod sys {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+mod sys {
+    use super::{Net, Snapshot};
+    use std::ffi::{CStr, CString};
+    use std::fs;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    use std::path::Path;
+
+    #[derive(Default)]
+    pub struct Sampler {
+        /// (busy, total) jiffies from the previous /proc/stat read.
+        last_cpu: Option<(u64, u64)>,
+        cpu: f32,
+        net: (Option<String>, Option<Net>, Option<Net>),
+    }
+
+    fn read(p: impl AsRef<Path>) -> Option<String> {
+        fs::read_to_string(p).ok()
+    }
+
+    impl Sampler {
+        pub fn sample(&mut self, disk: &str, refresh_net: bool) -> Snapshot {
+            self.sample_cpu();
+            if refresh_net {
+                self.net = network();
+            }
+            let (mem_total, mem_used) = memory();
+            Snapshot {
+                ipv6: self.net.0.clone(),
+                wifi: self.net.1.clone(),
+                ethernet: self.net.2.clone(),
+                battery: battery(),
+                disk_free: disk_free(disk),
+                cpu: self.cpu,
+                mem_used,
+                mem_total,
+                self_mem: self_rss(),
+                time: local_time(),
+            }
+        }
+
+        fn sample_cpu(&mut self) {
+            let Some(stat) = read("/proc/stat") else { return };
+            let Some(line) = stat.lines().next() else { return };
+            let v: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+            if v.len() < 4 {
+                return;
+            }
+            let total: u64 = v.iter().take(8).sum();
+            let idle = v[3] + v.get(4).copied().unwrap_or(0); // idle + iowait
+            let busy = total - idle;
+            if let Some((b0, t0)) = self.last_cpu {
+                let (db, dt) = (busy.saturating_sub(b0), total.saturating_sub(t0));
+                if dt > 0 {
+                    self.cpu = db as f32 * 100.0 / dt as f32;
+                }
+            }
+            self.last_cpu = Some((busy, total));
+        }
+    }
+
+    /// (total, used) bytes from /proc/meminfo.
+    fn memory() -> (u64, u64) {
+        let Some(info) = read("/proc/meminfo") else { return (0, 0) };
+        let field = |name: &str| {
+            info.lines()
+                .find(|l| l.starts_with(name))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse::<u64>().ok())
+                .map(|kb| kb * 1024)
+        };
+        let total = field("MemTotal:").unwrap_or(0);
+        let avail = field("MemAvailable:").unwrap_or(total);
+        (total, total.saturating_sub(avail))
+    }
+
+    fn self_rss() -> u64 {
+        let pages = read("/proc/self/statm")
+            .and_then(|s| s.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()))
+            .unwrap_or(0);
+        pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64
+    }
+
+    fn battery() -> Option<(u8, bool)> {
+        for entry in fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
+            let p = entry.path();
+            if read(p.join("type")).is_some_and(|t| t.trim() == "Battery") {
+                let pct = read(p.join("capacity"))?.trim().parse::<u8>().ok()?;
+                let status = read(p.join("status")).unwrap_or_default();
+                let charging = matches!(status.trim(), "Charging" | "Full");
+                return Some((pct.min(100), charging));
+            }
+        }
+        None
+    }
+
+    fn disk_free(path: &str) -> Option<u64> {
+        let c = CString::new(path).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        Some(st.f_bavail as u64 * st.f_frsize as u64)
+    }
+
+    fn local_time() -> (u16, u16, u16, u16, u16, u16) {
+        unsafe {
+            let t = libc::time(std::ptr::null_mut());
+            let mut tm: libc::tm = std::mem::zeroed();
+            libc::localtime_r(&t, &mut tm);
+            (
+                (tm.tm_year + 1900) as u16,
+                (tm.tm_mon + 1) as u16,
+                tm.tm_mday as u16,
+                tm.tm_hour as u16,
+                tm.tm_min as u16,
+                tm.tm_sec as u16,
+            )
+        }
+    }
+
+    /// Interfaces that carry the default route (like the Windows version's "has a gateway").
+    fn default_route_ifaces() -> Vec<String> {
+        let mut v = Vec::new();
+        if let Some(t) = read("/proc/net/route") {
+            for l in t.lines().skip(1) {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                if f.len() > 1 && f[1] == "00000000" {
+                    v.push(f[0].to_string());
+                }
+            }
+        }
+        if let Some(t) = read("/proc/net/ipv6_route") {
+            for l in t.lines() {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                if f.len() >= 10 && f[0] == "00000000000000000000000000000000" && f[1] == "00" && f[9] != "lo" {
+                    v.push(f[9].to_string());
+                }
+            }
+        }
+        v
+    }
+
+    fn network() -> (Option<String>, Option<Net>, Option<Net>) {
+        let routed = default_route_ifaces();
+        let (mut v6, mut wifi, mut eth) = (None, None, None);
+        let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
+        if unsafe { libc::getifaddrs(&mut ifap) } != 0 {
+            return (None, None, None);
+        }
+        let mut cur = ifap;
+        while !cur.is_null() {
+            let ifa = unsafe { &*cur };
+            cur = ifa.ifa_next;
+            if ifa.ifa_addr.is_null() || ifa.ifa_flags & libc::IFF_UP as u32 == 0 || ifa.ifa_flags & libc::IFF_LOOPBACK as u32 != 0 {
+                continue;
+            }
+            let name = unsafe { CStr::from_ptr(ifa.ifa_name) }.to_string_lossy().into_owned();
+            if !routed.contains(&name) {
+                continue;
+            }
+            let family = unsafe { (*ifa.ifa_addr).sa_family } as i32;
+            if family == libc::AF_INET {
+                let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+                let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr)).to_string();
+                let sys = Path::new("/sys/class/net").join(&name);
+                let mbps = read(sys.join("speed")).and_then(|s| s.trim().parse::<i64>().ok()).filter(|s| *s > 0).unwrap_or(0) as u64;
+                let n = Net { ip, mbps };
+                if sys.join("wireless").exists() || sys.join("phy80211").exists() {
+                    wifi.get_or_insert(n);
+                } else {
+                    eth.get_or_insert(n);
+                }
+            } else if family == libc::AF_INET6 && v6.is_none() {
+                let sin6 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in6) };
+                let ip = Ipv6Addr::from(sin6.sin6_addr.s6_addr);
+                // Global unicast only (2000::/3): skip link-local and ULA.
+                if ip.octets()[0] & 0xe0 == 0x20 {
+                    v6 = Some(ip.to_string());
+                }
+            }
+        }
+        unsafe { libc::freeifaddrs(ifap) };
+        (v6, wifi, eth)
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 mod sys {
     use super::Snapshot;
     #[derive(Default)]
@@ -357,5 +544,22 @@ mod sys {
         pub fn sample(&mut self, _disk: &str, _refresh_net: bool) -> Snapshot {
             Snapshot::default()
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn linux_sampler_reads_proc() {
+        let mut s = super::sys::Sampler::default();
+        let _ = s.sample("/", true);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let snap = s.sample("/", true);
+        assert!(snap.mem_total > 0 && snap.mem_used <= snap.mem_total, "{snap:?}");
+        assert!(snap.self_mem > 0, "{snap:?}");
+        assert!(snap.disk_free.is_some(), "{snap:?}");
+        assert!((0.0..=100.0).contains(&snap.cpu), "{snap:?}");
+        assert!(snap.time.0 >= 2024, "{snap:?}");
+        println!("{snap:?}");
     }
 }

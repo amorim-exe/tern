@@ -2,13 +2,17 @@
 name = "myterm"
 version = "0.1.0"
 edition = "2024"
+description = "Fast, tiny, fully customizable terminal emulator"
+authors = ["amorim-exe"]
+repository = "https://github.com/amorim-exe/myterm"
+readme = "README.md"
 
 [dependencies]
 alacritty_terminal = "0.26.0"   # VT parser + grid + scrollback
 arboard = { version = "3.7.0", default-features = false }  # clipboard
 fontdue = "0.9.5"               # CPU glyph rasterizer
 notify = "9.0.0"                # config hot-reload
-portable-pty = "0.9.0"          # ConPTY on Windows
+portable-pty = "0.9.0"          # ConPTY on Windows, openpty on Unix
 serde = { version = "1.0.229", features = ["derive"] }
 softbuffer = "0.4.8"            # CPU framebuffer -> window (no GPU context)
 toml = "1.2.3"
@@ -22,9 +26,35 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }   # status bar system info, opening URLs
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"                    # status bar: statvfs, getifaddrs, localtime_r
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+
 [profile.release]
 opt-level = 3        # speed; use "z" to squeeze binary size further
 lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# ---------------------------------------------------------------------------
+# Linux .deb (built in CI with cargo-deb)
+[package.metadata.deb]
+maintainer = "amorim-exe <126020310+amorim-exe@users.noreply.github.com>"
+section = "x11"
+priority = "optional"
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxrandr2, libxi6, libwayland-client0, libwayland-cursor0"
+extended-description = "CPU-rendered terminal: tabs in the title bar, split panes, clickable URLs, scrollback search, themes, i3status-style status bar and a live-reloading TOML config."
+assets = [
+  ["target/release/myterm", "usr/bin/", "755"],
+  ["packaging/linux/myterm.desktop", "usr/share/applications/", "644"],
+  ["packaging/linux/icons/256x256/myterm.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+  ["packaging/linux/icons/128x128/myterm.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+  ["packaging/linux/icons/64x64/myterm.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+  ["packaging/linux/icons/48x48/myterm.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+  ["packaging/linux/icons/32x32/myterm.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+  ["README.md", "usr/share/doc/myterm/", "644"],
+  ["assets/fonts/DejaVu-LICENSE.txt", "usr/share/doc/myterm/", "644"],
+]

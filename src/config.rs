@@ -184,12 +184,49 @@ impl Theme {
 }
 
 /// `MYTERM_CONFIG` points at another config file (portable setups, testing).
+/// Windows: %APPDATA%\myterm\config.toml. Unix: $XDG_CONFIG_HOME/myterm or ~/.config/myterm.
 pub fn config_path() -> PathBuf {
     if let Some(p) = std::env::var_os("MYTERM_CONFIG") {
         return PathBuf::from(p);
     }
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    base.join("myterm").join("config.toml")
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        var("APPDATA")
+    } else {
+        var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))
+    };
+    base.unwrap_or_else(|| PathBuf::from(".")).join("myterm").join("config.toml")
+}
+
+/// Home directory: where new shells start by default.
+pub fn home_dir() -> Option<PathBuf> {
+    let k = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+impl TerminalCfg {
+    /// Shell program and arguments, resolving `shell = "auto"` per platform.
+    pub fn command(&self) -> (String, Vec<String>) {
+        if self.shell != "auto" && !self.shell.is_empty() {
+            return (self.shell.clone(), self.args.clone());
+        }
+        if cfg!(windows) {
+            let args = if self.args.is_empty() { vec!["-NoLogo".to_string()] } else { self.args.clone() };
+            ("powershell.exe".into(), args)
+        } else {
+            let sh = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+            (sh, self.args.clone())
+        }
+    }
+}
+
+/// Status bar disk: "auto" = system drive (Windows) or "/" (Unix).
+pub fn resolve_disk(disk: &str) -> String {
+    match disk {
+        "auto" | "" if cfg!(windows) => std::env::var("SystemDrive").map(|d| format!("{d}\\")).unwrap_or_else(|_| "C:\\".into()),
+        "auto" | "" => "/".into(),
+        d => d.to_string(),
+    }
 }
 
 pub fn config_dir() -> PathBuf {

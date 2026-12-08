@@ -11,10 +11,23 @@ No Electron, no GPU driver dependency: winit + softbuffer CPU rendering, alacrit
 - 5 built-in themes: Tokyo Night, Ubuntu, macOS, Darcula, Dracula
 - i3status-style status bar: IPv6, Wi-Fi/Ethernet, battery, disk, CPU, memory, clock
 - Live config reload, every keybind remappable
+- Windows 10/11 and Linux (X11 and Wayland)
+
+## Install
+
+Download from [Releases](https://github.com/amorim-exe/myterm/releases):
+
+| System | File |
+| --- | --- |
+| Windows | `myterm-<ver>-windows-x64-setup.exe`: per-user install (no admin), optional PATH entry, desktop icon and "Open myterm here" in Explorer. Or the `-portable.zip`. |
+| Debian / Ubuntu | `sudo apt install ./myterm_<ver>_amd64.deb` |
+| Other Linux | `tar xzf myterm-<ver>-linux-x86_64.tar.gz && ./myterm-<ver>-linux-x86_64/install.sh` (to `~/.local`; `sudo ... --system` for `/usr/local`, `--uninstall` to remove) |
+
+Command line: `myterm [--cwd DIR]`, `myterm --version`.
 
 ## Config
 
-`%APPDATA%\myterm\config.toml` (created on first run; set `MYTERM_CONFIG` to use another file).
+`%APPDATA%\myterm\config.toml` on Windows, `~/.config/myterm/config.toml` on Linux (created on first run; set `MYTERM_CONFIG` to use another file).
 Saved changes apply immediately. See [config.default.toml](config.default.toml) for every option.
 
 ```toml
@@ -48,4 +61,5 @@ startup_actions = ["split_right"]
 cargo build --release
 ```
 
-Built with the `x86_64-pc-windows-gnullvm` toolchain (llvm-mingw); MSVC works too.
+Built with the `x86_64-pc-windows-gnullvm` toolchain (llvm-mingw); MSVC works too (needs LLVM for `llvm-rc`).
+Installers: `packaging\windows\build-installer.ps1` (Inno Setup 6) locally, or run the `release` GitHub Action for Windows + Linux packages (push a `v*` tag to publish a release).

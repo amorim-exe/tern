@@ -1,5 +1,5 @@
 # myterm config — saved changes apply live (theme, font, padding, keybinds).
-# Location: %APPDATA%\myterm\config.toml
+# Location: %APPDATA%\myterm\config.toml (Windows), ~/.config/myterm/config.toml (Linux)
 
 [window]
 width = 1000
@@ -17,13 +17,22 @@ startup_actions = []
 path = "builtin"
 bold_path = "builtin-bold"
 # Loaded only when a character is missing from the main font (saves RAM).
-fallback = ["C:\\Windows\\Fonts\\seguisym.ttf"]
+# Missing files are skipped, so one list works on Windows and Linux.
+fallback = [
+  "C:\\Windows\\Fonts\\seguisym.ttf",
+  "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+  "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+  "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  "/usr/share/fonts/TTF/DejaVuSans.ttf",
+]
 size = 15.0             # px
 line_height = 1.2
 
 [terminal]
-shell = "powershell.exe"   # e.g. "pwsh.exe", "cmd.exe", "wsl.exe"
-args = ["-NoLogo"]
+# "auto" = powershell.exe -NoLogo on Windows, $SHELL on Linux.
+# Or e.g. "pwsh.exe", "cmd.exe", "wsl.exe", "/bin/zsh"
+shell = "auto"
+args = []
 scrollback = 2000          # lines per tab; main RAM lever
 
 [status_bar]
@@ -32,7 +41,7 @@ interval_ms = 1000
 align = "right"            # right | left
 # Order is yours. Available: ipv6 wifi ethernet battery disk cpu memory myterm datetime
 items = ["ipv6", "wifi", "ethernet", "battery", "disk", "cpu", "memory", "datetime"]
-disk = "C:\\"              # drive for free-space
+disk = "auto"              # drive for free-space: "auto" = C:\ or /, or e.g. "D:\\", "/home"
 time_format = "%Y-%m-%d %H:%M:%S"
 
 [cursor]
