@@ -52,6 +52,12 @@ style = "block"            # block | beam | underline
 [panes]
 dim_inactive = true        # fade panes that don't have focus, like iTerm2
 
+[bell]
+# BEL (\a) from a program, e.g. Claude Code when it finishes or needs approval.
+tab_marker = true          # dot on the tab that rang, until you open it
+attention = true           # flash the taskbar icon when the window is in the background
+sound = false              # system beep
+
 [theme]
 # Presets: tokyo-night | ubuntu | macos | darcula | dracula   (Ctrl+Alt+T cycles live)
 preset = "tokyo-night"

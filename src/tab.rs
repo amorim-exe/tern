@@ -314,11 +314,13 @@ impl Node {
 pub struct Tab {
     root: Option<Node>,
     pub focused: u64,
+    /// A pane rang the bell while the tab was out of sight; cleared when it's viewed.
+    pub bell: bool,
 }
 
 impl Tab {
     pub fn new(p: Pane) -> Tab {
-        Tab { focused: p.id, root: Some(Node::Leaf(Box::new(p))) }
+        Tab { focused: p.id, root: Some(Node::Leaf(Box::new(p))), bell: false }
     }
 
     pub fn root(&self) -> &Node {

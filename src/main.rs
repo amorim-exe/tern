@@ -423,6 +423,7 @@ impl App {
     fn set_active(&mut self, i: usize) {
         if i < self.tabs.len() {
             self.active = i;
+            self.tabs[i].bell = false;
             self.hover_url = None;
             self.update_title();
             self.redraw();
@@ -925,7 +926,29 @@ impl App {
         let _ = buffer.present();
     }
 
+    /// BEL from a pane: mark its tab if it's out of sight, flash the taskbar, optional beep.
+    fn ring_bell(&mut self, id: u64) {
+        let Some(ti) = self.tab_of(id) else { return };
+        let bell = &self.cfg.bell;
+        let seen = self.focused && ti == self.active;
+        if bell.tab_marker && !seen && !self.tabs[ti].bell {
+            self.tabs[ti].bell = true;
+            self.redraw();
+        }
+        if bell.attention && !self.focused {
+            if let Some(g) = &self.gfx {
+                g.window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+            }
+        }
+        if bell.sound {
+            beep();
+        }
+    }
+
     fn handle_term_event(&mut self, id: u64, ev: TermEvent) {
+        if let TermEvent::Bell = ev {
+            return self.ring_bell(id);
+        }
         let theme = self.theme.clone();
         let shell = self.cfg.terminal.command().0.trim_end_matches(".exe").to_string();
         let (cw, ch) = (self.fonts.cell_w as u16, self.fonts.cell_h as u16);
@@ -1154,6 +1177,11 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::Focused(f) => {
                 self.focused = f;
+                if f {
+                    if let Some(t) = self.tabs.get_mut(self.active) {
+                        t.bell = false;
+                    }
+                }
                 self.redraw();
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -1331,6 +1359,26 @@ usage: tern [--cwd DIR] [DIR]
   -h, --help      this help
 
 config: %APPDATA%\\tern\\config.toml (Windows), ~/.config/tern/config.toml (Linux)";
+
+/// System bell sound.
+#[cfg(windows)]
+fn beep() {
+    use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
+    unsafe { MessageBeep(MB_OK) };
+}
+
+/// System bell sound via libcanberra (the desktop's sound theme), if installed.
+#[cfg(not(windows))]
+fn beep() {
+    std::thread::spawn(|| {
+        let _ = std::process::Command::new("canberra-gtk-play")
+            .args(["-i", "bell"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
+}
 
 fn main() {
     let mut cwd = None;

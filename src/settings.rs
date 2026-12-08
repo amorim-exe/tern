@@ -38,6 +38,7 @@ const ITEMS: &[Item] = &[
     Item { label: "Tabs in title bar", section: "window", key: "custom_titlebar", kind: Kind::Toggle },
     Item { label: "Dim inactive panes", section: "panes", key: "dim_inactive", kind: Kind::Toggle },
     Item { label: "Status bar", section: "status_bar", key: "enabled", kind: Kind::Toggle },
+    Item { label: "Bell sound", section: "bell", key: "sound", kind: Kind::Toggle },
     Item { label: "Scrollback lines", section: "terminal", key: "scrollback", kind: Kind::Ints(&[1000, 2000, 5000, 10000, 20000, 50000, 100000]) },
     Item { label: "Edit config file", section: "", key: "", kind: Kind::Button("open_config") },
 ];
@@ -61,6 +62,7 @@ fn value(cfg: &Config, theme: &Theme, item: &Item) -> Val {
         ("cursor", "style") => Val::S(cfg.cursor.style.clone()),
         ("panes", "dim_inactive") => Val::B(cfg.panes.dim_inactive),
         ("status_bar", "enabled") => Val::B(cfg.status_bar.enabled),
+        ("bell", "sound") => Val::B(cfg.bell.sound),
         ("terminal", "scrollback") => Val::N(cfg.terminal.scrollback as f32),
         _ => Val::S(String::new()),
     }

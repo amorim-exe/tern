@@ -12,6 +12,7 @@ pub struct Config {
     pub cursor: CursorCfg,
     pub status_bar: StatusBarCfg,
     pub panes: PanesCfg,
+    pub bell: BellCfg,
     pub theme: ThemeSel,
     pub keybinds: HashMap<String, String>,
 }
@@ -48,6 +49,13 @@ pub struct TerminalCfg {
 #[derive(Deserialize, Clone)]
 pub struct PanesCfg {
     pub dim_inactive: bool,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct BellCfg {
+    pub tab_marker: bool,
+    pub attention: bool,
+    pub sound: bool,
 }
 
 #[derive(Deserialize, Clone)]

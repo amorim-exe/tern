@@ -179,7 +179,14 @@ pub fn draw(
         let name = title.rsplit(['\\', '/']).next().unwrap_or(title);
         let name = name.strip_suffix(".exe").unwrap_or(name);
         let (cx, cy, cw, ch) = l.tab_close_rect(i as i32);
-        cv.text(fonts, name, x + l.s(12.0), text_y, cx - l.s(4.0), fg);
+        let mut tx = x + l.s(12.0);
+        if tab.bell {
+            // Bell marker: accent dot before the title.
+            let r = l.s(3.5) as f32;
+            cv.circle(tx as f32 + r, (top + (l.tab_bar_h - top) / 2) as f32, r, theme.accent);
+            tx += l.s(13.0);
+        }
+        cv.text(fonts, name, tx, text_y, cx - l.s(4.0), fg);
         if is_active || hovered {
             if hover == Some(Hit::TabClose(i)) {
                 cv.fill(cx, cy, cw, ch, blend_color(bg, theme.tab_active_fg, 35));

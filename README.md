@@ -14,6 +14,7 @@ No Electron, no GPU driver dependency: winit + softbuffer CPU rendering, alacrit
 - 5 built-in themes: Tokyo Night, Ubuntu, macOS, Darcula, Dracula
 - i3status-style status bar: IPv6, Wi-Fi/Ethernet, battery, disk, CPU, memory, clock
 - Claude Code token usage in the status bar while `claude` runs in a pane (input, output, cache, context)
+- Bell: dot on the tab that rang and a taskbar flash when the window is in the background (handy with Claude Code's terminal bell notifications), optional sound
 - Live config reload, every keybind remappable
 - Windows 10/11 and Linux (X11 and Wayland)
 
