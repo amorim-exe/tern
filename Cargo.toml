@@ -1,6 +1,6 @@
 [package]
 name = "tern"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Fast, tiny, fully customizable terminal emulator"
 authors = ["amorim-exe"]
@@ -21,10 +21,11 @@ winit = "0.30.13"               # window + input
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_System_Power",
   "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading",
   "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
-] }   # status bar system info, opening URLs
+] }   # status bar system info, opening URLs, finding claude
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"                    # status bar: statvfs, getifaddrs, localtime_r

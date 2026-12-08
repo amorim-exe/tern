@@ -41,6 +41,8 @@ pub struct Pane {
     pub id: u64,
     pub term: Term<Listener>,
     pub title: String,
+    /// Shell process id (used to find programs running in this pane).
+    pub pid: Option<u32>,
     parser: Processor,
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
@@ -113,6 +115,7 @@ impl Pane {
             parser: Processor::new(),
             writer,
             master: pair.master,
+            pid: child.process_id(),
             child,
         })
     }
@@ -222,6 +225,17 @@ impl Node {
                 Some(p) => Some(p),
                 None => b.find_mut(id),
             },
+        }
+    }
+
+    /// Shell process ids of every pane in this subtree.
+    pub fn pids(&self, out: &mut Vec<u32>) {
+        match self {
+            Node::Leaf(p) => out.extend(p.pid),
+            Node::Split { a, b, .. } => {
+                a.pids(out);
+                b.pids(out);
+            }
         }
     }
 

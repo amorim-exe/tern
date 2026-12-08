@@ -39,8 +39,9 @@ scrollback = 2000          # lines per tab; main RAM lever
 enabled = true
 interval_ms = 1000
 align = "right"            # right | left
-# Order is yours. Available: ipv6 wifi ethernet battery disk cpu memory tern datetime
-items = ["ipv6", "wifi", "ethernet", "battery", "disk", "cpu", "memory", "datetime"]
+# Order is yours. Available: claude ipv6 wifi ethernet battery disk cpu memory tern datetime
+# "claude" = Claude Code token usage, shown only while claude runs in a pane.
+items = ["claude", "ipv6", "wifi", "ethernet", "battery", "disk", "cpu", "memory", "datetime"]
 disk = "auto"              # drive for free-space: "auto" = C:\ or /, or e.g. "D:\\", "/home"
 time_format = "%Y-%m-%d %H:%M:%S"
 

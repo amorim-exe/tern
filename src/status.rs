@@ -28,25 +28,33 @@ pub struct Snapshot {
     pub self_mem: u64,
     /// (year, month, day, hour, minute, second)
     pub time: (u16, u16, u16, u16, u16, u16),
+    /// Claude Code usage, when claude runs in one of the panes.
+    pub claude: Option<crate::claude::ClaudeStatus>,
 }
 
 /// Start the sampler thread. The shared config lets it pick up interval/disk changes.
-pub fn spawn(cfg: Arc<Mutex<StatusBarCfg>>, proxy: EventLoopProxy<UserEvent>) {
+/// `pane_pids`: shell process of every pane, kept current by the UI (for the claude item).
+pub fn spawn(cfg: Arc<Mutex<StatusBarCfg>>, proxy: EventLoopProxy<UserEvent>, pane_pids: Arc<Mutex<Vec<u32>>>) {
     let _ = std::thread::Builder::new()
         .name("status".into())
         .stack_size(128 * 1024)
         .spawn(move || {
             let mut sampler = sys::Sampler::default();
+            let mut claude = crate::claude::Tracker::default();
             let mut tick: u64 = 0;
             loop {
-                let (enabled, interval, disk) = {
+                let (enabled, interval, disk, want_claude) = {
                     let c = cfg.lock().unwrap();
-                    (c.enabled, c.interval_ms.max(250), crate::config::resolve_disk(&c.disk))
+                    (c.enabled, c.interval_ms.max(250), crate::config::resolve_disk(&c.disk), c.items.iter().any(|i| i == "claude"))
                 };
                 if enabled {
                     // Network changes rarely: refresh it every ~5 s.
                     let refresh_net = tick % (5000 / interval).max(1) == 0;
-                    let snap = sampler.sample(&disk, refresh_net);
+                    let mut snap = sampler.sample(&disk, refresh_net);
+                    if want_claude {
+                        let pids = pane_pids.lock().unwrap().clone();
+                        snap.claude = claude.sample(&pids);
+                    }
                     if proxy.send_event(UserEvent::Status(Box::new(snap))).is_err() {
                         return;
                     }
@@ -63,6 +71,7 @@ enum Tone {
     Good,
     Warn,
     Bad,
+    Accent,
 }
 
 fn human(bytes: u64) -> String {
@@ -74,6 +83,15 @@ fn human(bytes: u64) -> String {
         format!("{:.1} GiB", b / (K * K * K))
     } else {
         format!("{:.1} MiB", b / (K * K))
+    }
+}
+
+/// Token counts: 950, 12.3k, 1.20M.
+fn tokens(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => format!("{:.1}k", n as f64 / 1e3),
+        _ => format!("{:.2}M", n as f64 / 1e6),
     }
 }
 
@@ -137,6 +155,19 @@ fn segments(s: &Snapshot, cfg: &StatusBarCfg) -> Vec<(String, Tone)> {
                     (format!("{} / {}", human(s.mem_used), human(s.mem_total)), tone)
                 }
                 "tern" | "myterm" => (format!("tern {}", human(s.self_mem)), Tone::Normal),
+                // Shown only while Claude Code runs in a pane.
+                "claude" => {
+                    let c = s.claude.as_ref()?;
+                    let t = &c.total;
+                    let text = format!(
+                        "Claude in {} out {} cache {} ctx {}",
+                        tokens(t.input + t.cache_write),
+                        tokens(t.output),
+                        tokens(t.cache_read),
+                        tokens(c.context)
+                    );
+                    (text, Tone::Accent)
+                }
                 "datetime" => (format_time(&cfg.time_format, s.time), Tone::Normal),
                 _ => return None,
             })
@@ -182,6 +213,7 @@ pub fn draw(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, l: &Layout, snap:
             Tone::Good => theme.ansi[2],
             Tone::Warn => theme.ansi[3],
             Tone::Bad => theme.ansi[1],
+            Tone::Accent => theme.accent,
         };
         x = cv.text(fonts, text, x, ty, l.w, color);
     }
@@ -386,6 +418,7 @@ mod sys {
                 mem_total,
                 self_mem: self_rss(),
                 time: local_time(),
+                claude: None,
             }
         }
 

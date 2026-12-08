@@ -2,6 +2,7 @@
 
 mod builtin;
 mod chrome;
+mod claude;
 mod config;
 mod font;
 mod input;
@@ -99,6 +100,8 @@ struct App {
     _watcher: Option<notify::RecommendedWatcher>,
     status: Option<Box<status::Snapshot>>,
     status_cfg: Arc<Mutex<config::StatusBarCfg>>,
+    /// Shell pid of every pane, shared with the status thread (claude detection).
+    pane_pids: Arc<Mutex<Vec<u32>>>,
     /// Start directory for new shells (--cwd); None = home.
     cwd: Option<std::path::PathBuf>,
 }
@@ -123,7 +126,8 @@ impl App {
         };
         let watcher = Self::watch_config(proxy.clone());
         let status_cfg = Arc::new(Mutex::new(cfg.status_bar.clone()));
-        status::spawn(status_cfg.clone(), proxy.clone());
+        let pane_pids = Arc::new(Mutex::new(Vec::new()));
+        status::spawn(status_cfg.clone(), proxy.clone(), pane_pids.clone());
         App {
             proxy,
             keybinds: normalize_keybinds(&cfg),
@@ -152,6 +156,7 @@ impl App {
             _watcher: watcher,
             status: None,
             status_cfg,
+            pane_pids,
             cwd: None,
         }
     }
@@ -289,9 +294,15 @@ impl App {
         }
     }
 
-    /// Called whenever the active tab/pane may have changed: window title, and close
+    /// Called whenever tabs/panes may have changed: shares pane pids with the status
+    /// thread, sets the window title, and closes
     /// the search box if its pane is no longer the focused one.
     fn update_title(&mut self) {
+        let mut pids = Vec::new();
+        for t in &self.tabs {
+            t.root().pids(&mut pids);
+        }
+        *self.pane_pids.lock().unwrap() = pids;
         let focused = self.tabs.get(self.active).map(|t| t.focused);
         if self.search.as_ref().is_some_and(|s| Some(s.pane) != focused) {
             self.search = None;
