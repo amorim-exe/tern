@@ -1,0 +1,29 @@
+[package]
+name = "myterm"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+alacritty_terminal = "0.26.0"   # VT parser + grid + scrollback
+arboard = { version = "3.7.0", default-features = false }  # clipboard
+fontdue = "0.9.5"               # CPU glyph rasterizer
+notify = "9.0.0"                # config hot-reload
+portable-pty = "0.9.0"          # ConPTY on Windows
+serde = { version = "1.0.229", features = ["derive"] }
+softbuffer = "0.4.8"            # CPU framebuffer -> window (no GPU context)
+toml = "1.2.3"
+winit = "0.30.13"               # window + input
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_System_Power",
+  "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading",
+] }   # status bar system info
+
+[profile.release]
+opt-level = 3        # speed; use "z" to squeeze binary size further
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
