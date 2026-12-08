@@ -8,7 +8,7 @@ padding = 10
 custom_titlebar = true  # tabs + minimize/maximize/close on one line
 tab_bar = true          # show tab bar (always on with custom_titlebar)
 tab_width = 180         # max width of a tab in px
-opacity = 1.0           # background opacity 0.3-1.0 (text stays solid); needs a compositor on Linux
+opacity = 1.0           # background opacity 0.3-1.0 (text stays solid)
 # Actions to run at launch, e.g. ["split_right"] to always start split.
 startup_actions = []
 

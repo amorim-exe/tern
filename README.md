@@ -10,7 +10,7 @@ No Electron, no GPU driver dependency: winit + softbuffer CPU rendering, alacrit
 - Search in scrollback (Ctrl+Shift+F), plain text or regex, smart case
 - Command palette (Ctrl+Shift+P): fuzzy-search every action and theme
 - Settings screen (gear in the status bar, or Ctrl+,): theme, background opacity, font, cursor, padding and more, saved to config.toml with your comments kept
-- Background opacity: text stays solid (Windows and X11; Wayland shows it opaque for now)
+- Background opacity: text stays solid (Windows, X11 and Wayland; Linux needs a compositing desktop)
 - 5 built-in themes: Tokyo Night, Ubuntu, macOS, Darcula, Dracula
 - i3status-style status bar: IPv6, Wi-Fi/Ethernet, battery, disk, CPU, memory, clock
 - Claude Code token usage in the status bar while `claude` runs in a pane (input, output, cache, context)

@@ -1,6 +1,6 @@
 [package]
 name = "tern"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Fast, tiny, fully customizable terminal emulator"
 authors = ["amorim-exe"]
@@ -59,3 +59,7 @@ assets = [
   ["README.md", "usr/share/doc/tern/", "644"],
   ["assets/fonts/DejaVu-LICENSE.txt", "usr/share/doc/tern/", "644"],
 ]
+
+# Wayland transparency patch, see vendor/softbuffer/TERN-PATCH.md
+[patch.crates-io]
+softbuffer = { path = "vendor/softbuffer" }

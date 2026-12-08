@@ -61,6 +61,21 @@ jobs:
             sleep 5
             import -window root linux-screenshot.png
             kill -0 $pid && kill $pid'
+      - name: Smoke test (Wayland, translucent background)
+        run: |
+          sudo apt-get install -y -qq weston >/dev/null
+          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless-backend.so --use-pixman --socket=wl-test --width=1280 --height=800 &
+          wpid=$!
+          sleep 3
+          printf '[window]\nopacity = 0.8\n' > "$RUNNER_TEMP/tern-wl.toml"
+          # No DISPLAY, so winit must use Wayland (Argb8888 buffers from the patched softbuffer).
+          env -u DISPLAY WAYLAND_DISPLAY=wl-test TERN_CONFIG="$RUNNER_TEMP/tern-wl.toml" \
+            ./target/release/tern > tern-wl.log 2>&1 & pid=$!
+          sleep 5
+          cat tern-wl.log
+          kill -0 $pid
+          kill $pid $wpid
       - name: Package (.deb + .tar.gz)
         run: |
           set -eu
