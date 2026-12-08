@@ -1,11 +1,13 @@
 # Builds installers for Windows and Linux.
-#  - Run manually (Actions tab -> "release" -> Run workflow) to get them as build artifacts.
+#  - Runs on every push to main (and manually: Actions tab -> "release" -> Run workflow);
+#    the installers are attached to the run as build artifacts.
 #  - Push a tag like v0.1.0 to also publish them on a GitHub Release.
 name: release
 
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
