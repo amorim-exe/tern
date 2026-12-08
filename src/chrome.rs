@@ -17,6 +17,8 @@ pub enum Hit {
     Caption,
     Resize(ResizeDirection),
     StatusBar,
+    /// Gear at the left end of the status bar: opens Settings.
+    Settings,
     Terminal,
 }
 
@@ -47,6 +49,10 @@ impl Layout {
     }
     pub fn plus_x(&self) -> i32 {
         self.tabs_x + self.n_tabs * self.tab_w
+    }
+    /// Width of the settings gear button at the left of the status bar.
+    pub fn gear_w(&self) -> i32 {
+        if self.status_h > 0 { self.status_h + self.s(6.0) } else { 0 }
     }
     pub fn plus_w(&self) -> i32 {
         self.tab_bar_h
@@ -84,7 +90,7 @@ impl Layout {
             }
         }
         if self.status_h > 0 && y >= self.h - self.status_h {
-            return Hit::StatusBar;
+            return if x < self.gear_w() { Hit::Settings } else { Hit::StatusBar };
         }
         if y >= self.tab_bar_h {
             return Hit::Terminal;

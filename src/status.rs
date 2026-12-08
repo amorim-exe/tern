@@ -175,7 +175,17 @@ fn segments(s: &Snapshot, cfg: &StatusBarCfg) -> Vec<(String, Tone)> {
         .collect()
 }
 
-pub fn draw(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, l: &Layout, snap: Option<&Snapshot>, cfg: &StatusBarCfg) {
+/// Settings gear: a ring of teeth around a body with a hole.
+fn draw_gear(cv: &mut Canvas, cx: f32, cy: f32, r: f32, color: u32, hole: u32) {
+    for k in 0..8 {
+        let a = k as f32 * std::f32::consts::TAU / 8.0;
+        cv.circle(cx + a.cos() * r * 0.78, cy + a.sin() * r * 0.78, r * 0.24, color);
+    }
+    cv.circle(cx, cy, r * 0.72, color);
+    cv.circle(cx, cy, r * 0.32, hole);
+}
+
+pub fn draw(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, l: &Layout, snap: Option<&Snapshot>, cfg: &StatusBarCfg, gear_hover: bool) {
     if l.status_h == 0 {
         return;
     }
@@ -183,21 +193,27 @@ pub fn draw(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, l: &Layout, snap:
     let bar = theme.tab_bar_bg;
     cv.fill(0, y, l.w, l.status_h, bar);
     cv.fill(0, y, l.w, 1, theme.tab_active_bg);
+
+    let gw = l.gear_w();
+    let gear_bg = if gear_hover { crate::chrome::blend_color(bar, theme.fg, 30) } else { bar };
+    cv.fill(0, y + 1, gw, l.status_h - 1, gear_bg);
+    let gear_color = if gear_hover { theme.accent } else { theme.tab_inactive_fg };
+    draw_gear(cv, gw as f32 / 2.0, y as f32 + l.status_h as f32 / 2.0, l.status_h as f32 * 0.36, gear_color, gear_bg);
     let Some(snap) = snap else { return };
 
     let mut segs = segments(snap, cfg);
     let cw = fonts.cell_w as i32;
     let gap = (12.0 * l.scale) as i32;
-    let margin = (12.0 * l.scale) as i32;
+    let margin = (12.0 * l.scale) as i32 + gw;
     let measure = |segs: &[(String, Tone)]| -> i32 {
         segs.iter().map(|(t, _)| t.chars().count() as i32 * cw).sum::<i32>() + gap * 2 * segs.len().saturating_sub(1) as i32
     };
     // Narrow window: drop items from the left so the right-most (clock) stay visible.
-    while segs.len() > 1 && measure(&segs) > l.w - 2 * margin {
+    while segs.len() > 1 && measure(&segs) > l.w - 2 * margin + gw {
         segs.remove(0);
     }
     let width = measure(&segs);
-    let mut x = if cfg.align == "left" { margin } else { (l.w - width - margin).max(margin) };
+    let mut x = if cfg.align == "left" { margin } else { (l.w - width - margin + gw).max(margin) };
     let ty = y + (l.status_h - fonts.cell_h as i32) / 2;
     let sep = theme.tab_inactive_fg;
 

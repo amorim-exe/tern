@@ -6,10 +6,12 @@ mod claude;
 mod config;
 mod font;
 mod input;
+mod palette;
 mod render;
 mod status;
 mod tab;
 mod search;
+mod settings;
 mod url;
 
 use alacritty_terminal::event::{Event as TermEvent, WindowSize};
@@ -90,6 +92,9 @@ struct App {
     hover_url: Option<HoverUrl>,
     /// Find-in-scrollback box (Ctrl+Shift+F), bound to one pane.
     search: Option<search::Search>,
+    /// Command palette (Ctrl+Shift+P) and settings screen (gear / Ctrl+,): modal overlays.
+    palette: Option<palette::Palette>,
+    settings: Option<settings::Settings>,
     focused: bool,
     /// What the mouse is over in the title bar (for hover effects).
     hover: Option<Hit>,
@@ -148,6 +153,8 @@ impl App {
             drag: None,
             hover_url: None,
             search: None,
+            palette: None,
+            settings: None,
             focused: true,
             hover: None,
             pressed: None,
@@ -653,6 +660,30 @@ impl App {
                 self.font_size = self.cfg.font.size;
                 self.rebuild_fonts();
             }
+            "command_palette" => {
+                self.settings = None;
+                self.palette = match self.palette {
+                    Some(_) => None,
+                    None => {
+                        let names: Vec<&str> = config::PRESETS.iter().map(|(n, _)| *n).collect();
+                        Some(palette::Palette::new(&self.keybinds, &names, &self.theme.name))
+                    }
+                };
+                self.redraw();
+            }
+            "settings" => {
+                self.palette = None;
+                self.settings = match self.settings {
+                    Some(_) => None,
+                    None => Some(settings::Settings::new()),
+                };
+                self.redraw();
+            }
+            "open_config" => url::open_file(&config::config_path()),
+            a if a.starts_with("set_theme:") => {
+                let name = &a["set_theme:".len()..];
+                self.apply_change(settings::Change::Set("theme", "preset", format!("\"{name}\"")), el);
+            }
             a if a.starts_with("goto_tab_") => {
                 if let Ok(i) = a["goto_tab_".len()..].parse::<usize>() {
                     self.set_active(i.saturating_sub(1));
@@ -661,6 +692,134 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    // ---------- palette & settings ----------
+
+    /// Save a setting to config.toml and apply it now (the watcher would too, a bit later).
+    fn apply_change(&mut self, c: settings::Change, el: &ActiveEventLoop) {
+        match c {
+            settings::Change::Set(section, key, value) => match config::set_value(section, key, &value) {
+                Ok(()) => self.reload_config(),
+                Err(e) => {
+                    self.error = Some(e);
+                    self.redraw();
+                }
+            },
+            settings::Change::Action(a) => {
+                self.run_action(a, el);
+            }
+        }
+    }
+
+    fn settings_change(&mut self, i: usize, dir: i32, el: &ActiveEventLoop) {
+        let c = self.settings.as_ref().and_then(|s| s.change(&self.cfg, &self.theme, i, dir));
+        if let Some(c) = c {
+            self.apply_change(c, el);
+        }
+        self.redraw();
+    }
+
+    /// Keys while the palette or settings screen is open. Returns true if consumed.
+    fn overlay_key(&mut self, event: &winit::event::KeyEvent, el: &ActiveEventLoop) -> bool {
+        let ctrl = self.mods.control_key();
+        // The overlay's own toggle chord closes it.
+        let chord = input::chord_name(event, self.mods);
+        let bound = chord.and_then(|c| self.keybinds.get(&c).cloned());
+        if let Some(p) = self.palette.as_mut() {
+            match &event.logical_key {
+                Key::Named(NamedKey::Escape) => self.palette = None,
+                _ if bound.as_deref() == Some("command_palette") => self.palette = None,
+                Key::Named(NamedKey::ArrowUp) => p.step(-1),
+                Key::Named(NamedKey::ArrowDown) => p.step(1),
+                Key::Named(NamedKey::PageUp) => p.step(-5),
+                Key::Named(NamedKey::PageDown) => p.step(5),
+                Key::Named(NamedKey::Tab) => p.step(if self.mods.shift_key() { -1 } else { 1 }),
+                Key::Named(NamedKey::Enter) => {
+                    let action = p.action(None);
+                    self.palette = None;
+                    if let Some(a) = action {
+                        self.run_action(&a, el);
+                    }
+                }
+                Key::Named(NamedKey::Backspace) => {
+                    if ctrl {
+                        p.query.clear();
+                    } else {
+                        p.query.pop();
+                    }
+                    p.filter();
+                }
+                _ if bound.as_deref() == Some("paste") => {
+                    if let Some(text) = self.clipboard.as_mut().and_then(|c| c.get_text().ok()) {
+                        p.query.push_str(text.lines().next().unwrap_or(""));
+                        p.filter();
+                    }
+                }
+                _ => {
+                    if let Some(text) = event.text.as_ref().filter(|t| !t.chars().any(char::is_control)) {
+                        if !ctrl || self.mods.alt_key() {
+                            p.query.push_str(text);
+                            p.filter();
+                        }
+                    }
+                }
+            }
+            self.redraw();
+            return true;
+        }
+        if let Some(s) = self.settings.as_mut() {
+            match &event.logical_key {
+                Key::Named(NamedKey::Escape) => self.settings = None,
+                _ if bound.as_deref() == Some("settings") => self.settings = None,
+                Key::Named(NamedKey::ArrowUp) => s.step(-1),
+                Key::Named(NamedKey::ArrowDown) => s.step(1),
+                Key::Named(NamedKey::Tab) => s.step(if self.mods.shift_key() { -1 } else { 1 }),
+                Key::Named(NamedKey::ArrowLeft) => {
+                    let i = s.selected;
+                    self.settings_change(i, -1, el);
+                }
+                Key::Named(NamedKey::ArrowRight | NamedKey::Enter | NamedKey::Space) => {
+                    let i = s.selected;
+                    self.settings_change(i, 1, el);
+                }
+                Key::Character(c) if c == " " => {
+                    let i = s.selected;
+                    self.settings_change(i, 1, el);
+                }
+                _ => {}
+            }
+            self.redraw();
+            return true;
+        }
+        false
+    }
+
+    /// Left click while an overlay is open. Returns true if it was handled.
+    fn overlay_click(&mut self, x: f64, y: f64, el: &ActiveEventLoop) -> bool {
+        if let Some(p) = self.palette.as_ref() {
+            if !p.panel.contains(x, y) {
+                self.palette = None;
+            } else if let Some(&(_, k)) = p.rows.iter().find(|(r, _)| r.contains(x, y)) {
+                let action = p.action(Some(k));
+                self.palette = None;
+                if let Some(a) = action {
+                    self.run_action(&a, el);
+                }
+            }
+            self.redraw();
+            return true;
+        }
+        if let Some(s) = self.settings.as_mut() {
+            match s.click(x, y) {
+                settings::Click::Outside | settings::Click::Close => self.settings = None,
+                settings::Click::Change(i, dir) => self.settings_change(i, dir, el),
+                settings::Click::Select | settings::Click::Nothing => {}
+            }
+            self.redraw();
+            return true;
+        }
+        false
     }
 
     fn reload_config(&mut self) {
@@ -700,6 +859,7 @@ impl App {
     fn paint(&mut self) {
         let layout = self.layout();
         let (panes, divs) = self.pane_layout(self.active);
+        let term_area = self.terminal_area(&layout);
         let Some(g) = self.gfx.as_mut() else { return };
         let size = g.window.inner_size();
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return };
@@ -747,7 +907,17 @@ impl App {
                 }
             }
         }
-        status::draw(&mut cv, &mut self.fonts, &self.theme, &layout, self.status.as_deref(), &self.cfg.status_bar);
+        let gear_hover = self.hover == Some(Hit::Settings) || self.settings.is_some();
+        status::draw(&mut cv, &mut self.fonts, &self.theme, &layout, self.status.as_deref(), &self.cfg.status_bar, gear_hover);
+        if let Some(p) = self.palette.as_mut() {
+            p.draw(&mut cv, &mut self.fonts, &self.theme, term_area, self.scale);
+        }
+        if let Some(s) = self.settings.as_mut() {
+            let all = Rect { x: 0, y: layout.tab_bar_h, w: layout.w, h: layout.h - layout.tab_bar_h - layout.status_h };
+            s.draw(&mut cv, &mut self.fonts, &self.theme, &self.cfg, all, self.scale);
+        }
+        let alpha = (self.cfg.window.opacity.clamp(0.3, 1.0) * 255.0).round() as u32;
+        render::apply_opacity(cv.buf, self.theme.bg, alpha);
         let _ = buffer.present();
     }
 
@@ -892,6 +1062,8 @@ impl ApplicationHandler<UserEvent> for App {
         let mut attrs = Window::default_attributes()
             .with_title("Tern")
             .with_decorations(!self.cfg.window.custom_titlebar)
+            // Always transparent so window.opacity can change live; paint() sets the alpha.
+            .with_transparent(true)
             .with_inner_size(LogicalSize::new(self.cfg.window.width, self.cfg.window.height));
         #[cfg(windows)]
         {
@@ -986,7 +1158,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if event.state != ElementState::Pressed {
                     return;
                 }
-                if self.search_key(&event) {
+                if self.overlay_key(&event, el) || self.search_key(&event) {
                     return;
                 }
                 if let Some(chord) = input::chord_name(&event, self.mods) {
@@ -1045,6 +1217,10 @@ impl ApplicationHandler<UserEvent> for App {
                             }
                         }
                         Hit::Tab(i) => self.set_active(i),
+                        _ if self.overlay_click(x, y, el) => {}
+                        Hit::Settings => {
+                            self.run_action("settings", el);
+                        }
                         Hit::Terminal => self.on_left_press_terminal(x, y),
                         Hit::StatusBar => {}
                         // Buttons act on release, like native ones.

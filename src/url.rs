@@ -129,6 +129,40 @@ pub fn open(url: &str) {
     }
 }
 
+/// Open a local file with its default app (text editor for config.toml).
+pub fn open_file(path: &std::path::Path) {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let wide = |s: &std::ffi::OsStr| {
+            use std::os::windows::ffi::OsStrExt;
+            s.encode_wide().chain(Some(0)).collect::<Vec<u16>>()
+        };
+        let op = wide("open".as_ref());
+        let file = wide(path.as_os_str());
+        let r = ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+        // No app registered for .toml: fall back to Notepad.
+        if r as isize <= 32 {
+            let notepad = wide("notepad.exe".as_ref());
+            ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), notepad.as_ptr(), file.as_ptr(), std::ptr::null(), SW_SHOWNORMAL);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let child = std::process::Command::new(opener)
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut c) = child {
+            std::thread::spawn(move || c.wait());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -25,6 +25,8 @@ pub struct WindowCfg {
     pub tab_bar: bool,
     pub tab_width: u32,
     pub startup_actions: Vec<String>,
+    /// Background opacity, 0.3..=1.0 (text stays solid).
+    pub opacity: f32,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -244,6 +246,63 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
     }
 }
 
+/// Set `key = value` (value is a TOML literal) under `[section]` in config.toml,
+/// keeping everything else (comments, order) as it is. The file watcher then reloads it.
+pub fn set_value(section: &str, key: &str, value: &str) -> Result<(), String> {
+    let path = config_path();
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| DEFAULT_CONFIG.to_string());
+    let new = set_in(&text, section, key, value);
+    // Don't write something we can't read back.
+    toml::from_str::<toml::Table>(&new).map_err(|e| format!("config.toml: {e}"))?;
+    std::fs::write(&path, new).map_err(|e| format!("save {}: {e}", path.display()))
+}
+
+/// Text edit behind `set_value`.
+pub fn set_in(text: &str, section: &str, key: &str, value: &str) -> String {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let header = format!("[{section}]");
+    let is_key = |l: &str| {
+        let t = l.trim_start();
+        t.strip_prefix(key).is_some_and(|r| r.trim_start().starts_with('='))
+            || t.strip_prefix(&format!("\"{key}\"")).is_some_and(|r| r.trim_start().starts_with('='))
+    };
+    match lines.iter().position(|l| l.trim() == header) {
+        Some(h) => {
+            let end = lines[h + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| h + 1 + i);
+            if let Some(i) = (h + 1..end).find(|&i| is_key(&lines[i])) {
+                let line = &lines[i];
+                let indent = &line[..line.len() - line.trim_start().len()];
+                // Keep a trailing comment: it starts at the first '#' after the value
+                // (skipping a quoted string value).
+                let rest = &line[line.find('=').unwrap() + 1..];
+                let body = rest.trim_start();
+                let skip = if body.starts_with('"') { body[1..].find('"').map_or(body.len(), |q| q + 2) } else { 0 };
+                let comment = body[skip..].find('#').map(|c| {
+                    let before = &body[..skip + c];
+                    let pad = before.len() - before.trim_end().len();
+                    format!("{}{}", " ".repeat(pad.max(1)), &body[skip + c..])
+                });
+                lines[i] = format!("{indent}{key} = {value}{}", comment.unwrap_or_default());
+            } else {
+                // After the section's last non-blank line.
+                let at = (h + 1..end).rev().find(|&i| !lines[i].trim().is_empty()).map_or(h + 1, |i| i + 1);
+                lines.insert(at, format!("{key} = {value}"));
+            }
+        }
+        None => {
+            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push(header);
+            lines.push(format!("{key} = {value}"));
+        }
+    }
+    let mut out = lines.join(nl);
+    out.push_str(nl);
+    out
+}
+
 pub struct Loaded {
     pub config: Config,
     pub theme: Theme,
@@ -278,4 +337,39 @@ pub fn load_defaults() -> Loaded {
     let config: Config = toml::from_str(DEFAULT_CONFIG).expect("default config is valid");
     let theme = config.theme.resolve(&config.theme.preset).expect("default theme is valid");
     Loaded { config, theme }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::set_in;
+
+    #[test]
+    fn replaces_value_and_keeps_comment() {
+        let t = "[window]\nopacity = 1.0           # background\npadding = 10\n\n[font]\nsize = 15.0\n";
+        let out = set_in(t, "window", "opacity", "0.85");
+        assert_eq!(out, "[window]\nopacity = 0.85           # background\npadding = 10\n\n[font]\nsize = 15.0\n");
+        let out = set_in(t, "font", "size", "16");
+        assert!(out.ends_with("[font]\nsize = 16\n"));
+    }
+
+    #[test]
+    fn quoted_value_with_hash() {
+        let t = "[theme]\npreset = \"a#b\"  # name\n";
+        assert_eq!(set_in(t, "theme", "preset", "\"dracula\""), "[theme]\npreset = \"dracula\"  # name\n");
+    }
+
+    #[test]
+    fn inserts_missing_key_and_section() {
+        let t = "[window]\npadding = 4\n\n[keybinds]\n\"a\" = \"b\"\n";
+        let out = set_in(t, "window", "opacity", "0.9");
+        assert_eq!(out, "[window]\npadding = 4\nopacity = 0.9\n\n[keybinds]\n\"a\" = \"b\"\n");
+        let out = set_in(t, "cursor", "style", "\"beam\"");
+        assert!(out.ends_with("\"a\" = \"b\"\n\n[cursor]\nstyle = \"beam\"\n"));
+        // Not fooled by a key that only starts the same.
+        let t = "[window]\ntab_width = 1\n";
+        assert_eq!(set_in(t, "window", "tab", "2"), "[window]\ntab_width = 1\ntab = 2\n");
+        // Keys of another section are left alone.
+        let t = "[a]\nx = 1\n[b]\nx = 2\n";
+        assert_eq!(set_in(t, "b", "x", "3"), "[a]\nx = 1\n[b]\nx = 3\n");
+    }
 }

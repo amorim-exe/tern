@@ -120,6 +120,18 @@ impl Canvas<'_> {
     }
 }
 
+/// Turn the finished 0RGB frame into premultiplied ARGB for a transparent window:
+/// pixels in the background color get `alpha`, everything else stays opaque.
+pub fn apply_opacity(buf: &mut [u32], bg: u32, alpha: u32) {
+    let bg = bg & 0xff_ffff;
+    let a = alpha.min(255);
+    let pre = |v: u32| v * a / 255;
+    let clear = (a << 24) | (pre((bg >> 16) & 0xff) << 16) | (pre((bg >> 8) & 0xff) << 8) | pre(bg & 0xff);
+    for px in buf {
+        *px = if *px & 0xff_ffff == bg { clear } else { *px | 0xff00_0000 };
+    }
+}
+
 fn rgb(c: Rgb) -> u32 {
     ((c.r as u32) << 16) | ((c.g as u32) << 8) | c.b as u32
 }

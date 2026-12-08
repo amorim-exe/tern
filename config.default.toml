@@ -8,6 +8,7 @@ padding = 10
 custom_titlebar = true  # tabs + minimize/maximize/close on one line
 tab_bar = true          # show tab bar (always on with custom_titlebar)
 tab_width = 180         # max width of a tab in px
+opacity = 1.0           # background opacity 0.3-1.0 (text stays solid); needs a compositor on Linux
 # Actions to run at launch, e.g. ["split_right"] to always start split.
 startup_actions = []
 
@@ -64,7 +65,7 @@ preset = "tokyo-night"
 # new_tab close_tab next_tab prev_tab goto_tab_1..goto_tab_9 copy paste
 # split_right split_down close_pane focus_left focus_right focus_up focus_down
 # scroll_page_up scroll_page_down scroll_top scroll_bottom
-# font_bigger font_smaller font_reset next_theme search none
+# font_bigger font_smaller font_reset next_theme search command_palette settings open_config none
 [keybinds]
 "ctrl+shift+t" = "new_tab"
 "ctrl+shift+w" = "close_pane"
@@ -76,6 +77,8 @@ preset = "tokyo-night"
 "alt+down" = "focus_down"
 "ctrl+alt+t" = "next_theme"
 "ctrl+shift+f" = "search"
+"ctrl+shift+p" = "command_palette"
+"ctrl+," = "settings"
 "ctrl+tab" = "next_tab"
 "ctrl+shift+tab" = "prev_tab"
 "ctrl+shift+c" = "copy"
