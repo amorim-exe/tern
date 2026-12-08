@@ -862,23 +862,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "myterm"
-version = "0.1.0"
-dependencies = [
- "alacritty_terminal",
- "arboard",
- "fontdue",
- "libc",
- "notify",
- "portable-pty",
- "serde",
- "softbuffer",
- "toml",
- "windows-sys 0.61.2",
- "winit",
-]
-
-[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1826,6 +1809,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tern"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "arboard",
+ "fontdue",
+ "libc",
+ "notify",
+ "portable-pty",
+ "serde",
+ "softbuffer",
+ "toml",
+ "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]

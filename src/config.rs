@@ -183,10 +183,10 @@ impl Theme {
     }
 }
 
-/// `MYTERM_CONFIG` points at another config file (portable setups, testing).
-/// Windows: %APPDATA%\myterm\config.toml. Unix: $XDG_CONFIG_HOME/myterm or ~/.config/myterm.
+/// `TERN_CONFIG` points at another config file (portable setups, testing).
+/// Windows: %APPDATA%\tern\config.toml. Unix: $XDG_CONFIG_HOME/tern or ~/.config/tern.
 pub fn config_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("MYTERM_CONFIG") {
+    if let Some(p) = std::env::var_os("TERN_CONFIG") {
         return PathBuf::from(p);
     }
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -195,7 +195,7 @@ pub fn config_path() -> PathBuf {
     } else {
         var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))
     };
-    base.unwrap_or_else(|| PathBuf::from(".")).join("myterm").join("config.toml")
+    base.unwrap_or_else(|| PathBuf::from(".")).join("tern").join("config.toml")
 }
 
 /// Home directory: where new shells start by default.
@@ -254,7 +254,13 @@ pub fn load() -> Result<Loaded, String> {
     let path = config_path();
     if !path.exists() {
         let _ = std::fs::create_dir_all(config_dir());
-        let _ = std::fs::write(&path, DEFAULT_CONFIG);
+        // Tern used to be called myterm: carry over the old config the first time.
+        let legacy = config_dir().parent().map(|d| d.join("myterm").join("config.toml"));
+        let migrated = std::env::var_os("TERN_CONFIG").is_none()
+            && legacy.is_some_and(|old| old.exists() && std::fs::copy(&old, &path).is_ok());
+        if !migrated {
+            let _ = std::fs::write(&path, DEFAULT_CONFIG);
+        }
     }
     let mut table: toml::Table = toml::from_str(DEFAULT_CONFIG).expect("default config is valid");
     if let Ok(text) = std::fs::read_to_string(&path) {

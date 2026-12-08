@@ -1,4 +1,4 @@
-//! Turns assets/myterm.png (the master logo) into a multi-size Windows .ico,
+//! Turns assets/tern.png (the master logo) into a multi-size Windows .ico,
 //! assets/logo-512.png and the assets/wordmark.png banner.
 //! Run from the repo root:  cargo run --release --manifest-path tools/icongen/Cargo.toml
 use image::imageops::FilterType;
@@ -130,7 +130,7 @@ fn write_ico(path: &str, pngs: &[(u32, Vec<u8>)]) {
 }
 
 fn main() {
-    let mut master = image::open("assets/myterm.png").expect("run from repo root").to_rgba8();
+    let mut master = image::open("assets/tern.png").expect("run from repo root").to_rgba8();
     cut_background(&mut master);
     let logo = square_crop(&master, 0.02);
 
@@ -151,7 +151,7 @@ fn main() {
     for s in [32u32, 48, 64, 128, 256] {
         let dir = format!("packaging/linux/icons/{s}x{s}");
         fs::create_dir_all(&dir).unwrap();
-        image::imageops::resize(&logo, s, s, FilterType::Lanczos3).save(format!("{dir}/myterm.png")).unwrap();
+        image::imageops::resize(&logo, s, s, FilterType::Lanczos3).save(format!("{dir}/tern.png")).unwrap();
     }
     fs::write("assets/icon-64.rgba", image::imageops::resize(&logo, 64, 64, FilterType::Lanczos3).into_raw()).unwrap();
 
@@ -160,7 +160,7 @@ fn main() {
     let resolvers = Resolvers { font: &fonts, ..Resolvers::default() };
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300">
   <rect width="1000" height="300" rx="36" fill="#0b1220"/>
-  <text x="300" y="168" font-family="Segoe UI" font-weight="600" font-size="112" fill="#e6edf3" letter-spacing="-2">myterm</text>
+  <text x="300" y="168" font-family="Segoe UI" font-weight="600" font-size="112" fill="#e6edf3" letter-spacing="-2">tern</text>
   <text x="304" y="228" font-family="Segoe UI" font-size="34" fill="#00dd00" letter-spacing="6">FAST · TINY · YOURS</text>
 </svg>"##;
     let tree = Tree::from_str(svg, &Options::default(), &resolvers).unwrap();

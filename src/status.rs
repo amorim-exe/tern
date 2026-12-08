@@ -136,7 +136,7 @@ fn segments(s: &Snapshot, cfg: &StatusBarCfg) -> Vec<(String, Tone)> {
                     let tone = if s.mem_total > 0 && s.mem_used * 10 > s.mem_total * 9 { Tone::Warn } else { Tone::Normal };
                     (format!("{} / {}", human(s.mem_used), human(s.mem_total)), tone)
                 }
-                "myterm" => (format!("myterm {}", human(s.self_mem)), Tone::Normal),
+                "tern" | "myterm" => (format!("tern {}", human(s.self_mem)), Tone::Normal),
                 "datetime" => (format_time(&cfg.time_format, s.time), Tone::Normal),
                 _ => return None,
             })

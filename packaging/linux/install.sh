@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install myterm from the release tarball.
+# Install tern from the release tarball.
 #   ./install.sh            -> ~/.local (no root needed)
 #   sudo ./install.sh --system -> /usr/local
 #   ./install.sh --uninstall [--system]
@@ -28,25 +28,25 @@ refresh() {
 }
 
 if [ "$UNINSTALL" = 1 ]; then
-    rm -f "$BIN/myterm" "$APPS/myterm.desktop"
-    for d in "$ICONS"/*/apps/myterm.png; do rm -f "$d"; done
+    rm -f "$BIN/tern" "$APPS/tern.desktop"
+    for d in "$ICONS"/*/apps/tern.png; do rm -f "$d"; done
     refresh
-    echo "myterm removed from $PREFIX (your config in ~/.config/myterm is kept)"
+    echo "tern removed from $PREFIX (your config in ~/.config/tern is kept)"
     exit 0
 fi
 
-install -Dm755 myterm "$BIN/myterm"
-install -Dm644 myterm.desktop "$APPS/myterm.desktop"
+install -Dm755 tern "$BIN/tern"
+install -Dm644 tern.desktop "$APPS/tern.desktop"
 for s in icons/*/; do
     size=$(basename "$s")
-    install -Dm644 "$s/myterm.png" "$ICONS/$size/apps/myterm.png"
+    install -Dm644 "$s/tern.png" "$ICONS/$size/apps/tern.png"
 done
 # Point the launcher at the installed binary (~/.local/bin may not be on PATH).
-sed -i "s|^Exec=myterm|Exec=$BIN/myterm|" "$APPS/myterm.desktop"
+sed -i "s|^Exec=tern|Exec=$BIN/tern|" "$APPS/tern.desktop"
 refresh
 
-echo "myterm installed to $BIN/myterm"
+echo "tern installed to $BIN/tern"
 case ":$PATH:" in
     *":$BIN:"*) ;;
-    *) echo "note: $BIN is not on your PATH; add it to run 'myterm' from a shell" ;;
+    *) echo "note: $BIN is not on your PATH; add it to run 'tern' from a shell" ;;
 esac

@@ -1,4 +1,4 @@
-//! Windows only: embeds assets/icon.ico and version info (from Cargo.toml) into myterm.exe.
+//! Windows only: embeds assets/icon.ico and version info (from Cargo.toml) into tern.exe.
 //! GNU targets (llvm-mingw) use llvm-windres; MSVC targets use llvm-rc (or rc.exe).
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,11 +45,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "amorim-exe"
-      VALUE "FileDescription", "myterm"
-      VALUE "ProductName", "myterm"
+      VALUE "FileDescription", "Tern"
+      VALUE "ProductName", "Tern"
       VALUE "FileVersion", "{ver}"
       VALUE "ProductVersion", "{ver}"
-      VALUE "OriginalFilename", "myterm.exe"
+      VALUE "OriginalFilename", "tern.exe"
     END
   END
   BLOCK "VarFileInfo"
@@ -60,13 +60,13 @@ END
 "#,
         icon = icon.display().to_string().replace('\\', "/"),
     );
-    let rc_path = out_dir.join("myterm.rc");
-    std::fs::write(&rc_path, rc).expect("write myterm.rc");
+    let rc_path = out_dir.join("tern.rc");
+    std::fs::write(&rc_path, rc).expect("write tern.rc");
 
     if env("CARGO_CFG_TARGET_ENV") == "msvc" {
         let llvm = PathBuf::from(r"C:\Program Files\LLVM\bin");
         let tool = find_tool(&["llvm-rc.exe", "llvm-rc", "rc.exe"], &[llvm]).expect("need llvm-rc or rc.exe (install LLVM or the Windows SDK)");
-        let res = out_dir.join("myterm.res");
+        let res = out_dir.join("tern.res");
         let status = Command::new(&tool)
             .arg("/nologo")
             .arg("/fo")
@@ -85,7 +85,7 @@ END
             .into_iter()
             .collect();
         let tool = find_tool(&["llvm-windres.exe", "llvm-windres", "x86_64-w64-mingw32-windres", "windres"], &linker_dir).expect("need llvm-windres");
-        let obj = out_dir.join("myterm_res.o");
+        let obj = out_dir.join("tern_res.o");
         let status = Command::new(&tool)
             .args(["--target", "pe-x86-64", "-i"])
             .arg(&rc_path)

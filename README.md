@@ -1,7 +1,7 @@
-<p align="center"><img src="assets/wordmark.png" alt="myterm" width="420"></p>
+<p align="center"><img src="assets/wordmark.png" alt="Tern" width="420"></p>
 
-A fast, small, fully customizable terminal for Windows, written in Rust.
-No Electron, no GPU driver dependency: winit + softbuffer CPU rendering, alacritty_terminal for VT parsing, ConPTY for the shell.
+A fast, small, fully customizable terminal for Windows and Linux, written in Rust.
+No Electron, no GPU driver dependency: winit + softbuffer CPU rendering, alacritty_terminal for VT parsing, ConPTY / openpty for the shell.
 
 - ~2.2 MB binary, ~30 MB RAM
 - Tabs in the title bar, Windows or macOS (traffic light) window buttons
@@ -15,19 +15,19 @@ No Electron, no GPU driver dependency: winit + softbuffer CPU rendering, alacrit
 
 ## Install
 
-Download from [Releases](https://github.com/amorim-exe/myterm/releases):
+Download from [Releases](https://github.com/amorim-exe/tern/releases):
 
 | System | File |
 | --- | --- |
-| Windows | `myterm-<ver>-windows-x64-setup.exe`: per-user install (no admin), optional PATH entry, desktop icon and "Open myterm here" in Explorer. Or the `-portable.zip`. |
-| Debian / Ubuntu | `sudo apt install ./myterm_<ver>_amd64.deb` |
-| Other Linux | `tar xzf myterm-<ver>-linux-x86_64.tar.gz && ./myterm-<ver>-linux-x86_64/install.sh` (to `~/.local`; `sudo ... --system` for `/usr/local`, `--uninstall` to remove) |
+| Windows | `tern-<ver>-windows-x64-setup.exe`: per-user install (no admin), optional PATH entry, desktop icon and "Open Tern here" in Explorer. Or the `-portable.zip`. |
+| Debian / Ubuntu | `sudo apt install ./tern_<ver>_amd64.deb` |
+| Other Linux | `tar xzf tern-<ver>-linux-x86_64.tar.gz && ./tern-<ver>-linux-x86_64/install.sh` (to `~/.local`; `sudo ... --system` for `/usr/local`, `--uninstall` to remove) |
 
-Command line: `myterm [--cwd DIR]`, `myterm --version`.
+Command line: `tern [--cwd DIR]`, `tern --version`.
 
 ## Config
 
-`%APPDATA%\myterm\config.toml` on Windows, `~/.config/myterm/config.toml` on Linux (created on first run; set `MYTERM_CONFIG` to use another file).
+`%APPDATA%\tern\config.toml` on Windows, `~/.config/tern/config.toml` on Linux (created on first run; set `TERN_CONFIG` to use another file).
 Saved changes apply immediately. See [config.default.toml](config.default.toml) for every option.
 
 ```toml

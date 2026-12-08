@@ -53,9 +53,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libxkbcommon-x11-0 imagemagick >/dev/null
-          ./target/release/myterm --version
+          ./target/release/tern --version
           xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
-            ./target/release/myterm & pid=$!
+            ./target/release/tern & pid=$!
             sleep 5
             import -window root linux-screenshot.png
             kill -0 $pid && kill $pid'
@@ -64,20 +64,20 @@ jobs:
           set -eu
           ver=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
           mkdir -p dist
-          cargo deb --no-build -o "dist/myterm_${ver}_amd64.deb"
-          name="myterm-${ver}-linux-x86_64"
+          cargo deb --no-build -o "dist/tern_${ver}_amd64.deb"
+          name="tern-${ver}-linux-x86_64"
           mkdir -p "$name"
-          cp target/release/myterm packaging/linux/myterm.desktop packaging/linux/install.sh \
+          cp target/release/tern packaging/linux/tern.desktop packaging/linux/install.sh \
              README.md config.default.toml assets/fonts/DejaVu-LICENSE.txt "$name/"
           cp -r packaging/linux/icons "$name/"
-          chmod +x "$name/install.sh" "$name/myterm"
+          chmod +x "$name/install.sh" "$name/tern"
           tar -czf "dist/$name.tar.gz" "$name"
           # Check the install script round-trips into a scratch prefix.
           "./$name/install.sh" --prefix="$PWD/prefix-test"
-          test -x prefix-test/bin/myterm
+          test -x prefix-test/bin/tern
           "./$name/install.sh" --prefix="$PWD/prefix-test" --uninstall
-          test ! -e prefix-test/bin/myterm
-          dpkg-deb --info "dist/myterm_${ver}_amd64.deb"
+          test ! -e prefix-test/bin/tern
+          dpkg-deb --info "dist/tern_${ver}_amd64.deb"
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:

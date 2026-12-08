@@ -1,4 +1,4 @@
-# Builds myterm in release mode and packages dist\myterm-<version>-windows-x64-setup.exe
+# Builds tern in release mode and packages dist\tern-<version>-windows-x64-setup.exe
 # plus a portable zip.
 #   .\packaging\windows\build-installer.ps1 [-TargetDir target] [-Iscc path\to\ISCC.exe] [-NoBuild]
 param(
@@ -31,16 +31,16 @@ if (-not $Iscc) {
 }
 
 New-Item -ItemType Directory -Force dist | Out-Null
-& $Iscc /Q "/DAppVersion=$version" "/DBinDir=$bin" packaging\windows\myterm.iss
+& $Iscc /Q "/DAppVersion=$version" "/DBinDir=$bin" packaging\windows\tern.iss
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
 # Portable zip: just the exe and docs.
-$zip = "dist\myterm-$version-windows-x64-portable.zip"
-$stage = Join-Path $env:TEMP "myterm-portable-$version"
+$zip = "dist\tern-$version-windows-x64-portable.zip"
+$stage = Join-Path $env:TEMP "tern-portable-$version"
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item "$bin\myterm.exe", README.md, config.default.toml, assets\fonts\DejaVu-LICENSE.txt $stage
+Copy-Item "$bin\tern.exe", README.md, config.default.toml, assets\fonts\DejaVu-LICENSE.txt $stage
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
 Remove-Item -Recurse -Force $stage
 
-Get-ChildItem dist | Where-Object Name -like "myterm-$version-windows*" | Format-Table Name, Length
+Get-ChildItem dist | Where-Object Name -like "tern-$version-windows*" | Format-Table Name, Length

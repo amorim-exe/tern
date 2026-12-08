@@ -1,5 +1,5 @@
-# myterm config — saved changes apply live (theme, font, padding, keybinds).
-# Location: %APPDATA%\myterm\config.toml (Windows), ~/.config/myterm/config.toml (Linux)
+# Tern config — saved changes apply live (theme, font, padding, keybinds).
+# Location: %APPDATA%\tern\config.toml (Windows), ~/.config/tern/config.toml (Linux)
 
 [window]
 width = 1000
@@ -39,7 +39,7 @@ scrollback = 2000          # lines per tab; main RAM lever
 enabled = true
 interval_ms = 1000
 align = "right"            # right | left
-# Order is yours. Available: ipv6 wifi ethernet battery disk cpu memory myterm datetime
+# Order is yours. Available: ipv6 wifi ethernet battery disk cpu memory tern datetime
 items = ["ipv6", "wifi", "ethernet", "battery", "disk", "cpu", "memory", "datetime"]
 disk = "auto"              # drive for free-space: "auto" = C:\ or /, or e.g. "D:\\", "/home"
 time_format = "%Y-%m-%d %H:%M:%S"

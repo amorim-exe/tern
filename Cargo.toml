@@ -1,10 +1,10 @@
 [package]
-name = "myterm"
+name = "tern"
 version = "0.1.0"
 edition = "2024"
 description = "Fast, tiny, fully customizable terminal emulator"
 authors = ["amorim-exe"]
-repository = "https://github.com/amorim-exe/myterm"
+repository = "https://github.com/amorim-exe/tern"
 readme = "README.md"
 
 [dependencies]
@@ -48,13 +48,13 @@ priority = "optional"
 depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxrandr2, libxi6, libwayland-client0, libwayland-cursor0"
 extended-description = "CPU-rendered terminal: tabs in the title bar, split panes, clickable URLs, scrollback search, themes, i3status-style status bar and a live-reloading TOML config."
 assets = [
-  ["target/release/myterm", "usr/bin/", "755"],
-  ["packaging/linux/myterm.desktop", "usr/share/applications/", "644"],
-  ["packaging/linux/icons/256x256/myterm.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
-  ["packaging/linux/icons/128x128/myterm.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
-  ["packaging/linux/icons/64x64/myterm.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
-  ["packaging/linux/icons/48x48/myterm.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
-  ["packaging/linux/icons/32x32/myterm.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
-  ["README.md", "usr/share/doc/myterm/", "644"],
-  ["assets/fonts/DejaVu-LICENSE.txt", "usr/share/doc/myterm/", "644"],
+  ["target/release/tern", "usr/bin/", "755"],
+  ["packaging/linux/tern.desktop", "usr/share/applications/", "644"],
+  ["packaging/linux/icons/256x256/tern.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+  ["packaging/linux/icons/128x128/tern.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+  ["packaging/linux/icons/64x64/tern.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+  ["packaging/linux/icons/48x48/tern.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+  ["packaging/linux/icons/32x32/tern.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+  ["README.md", "usr/share/doc/tern/", "644"],
+  ["assets/fonts/DejaVu-LICENSE.txt", "usr/share/doc/tern/", "644"],
 ]
