@@ -43,10 +43,95 @@ pub struct Pane {
     pub title: String,
     /// Shell process id (used to find programs running in this pane).
     pub pid: Option<u32>,
+    /// Shell's working directory as last reported with OSC 7 or OSC 9;9.
+    pub reported_cwd: Option<std::path::PathBuf>,
+    osc: OscScan,
     parser: Processor,
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
+}
+
+/// Watches PTY output for OSC sequences alacritty_terminal ignores (working directory
+/// reports). Keeps its state across reads, since a sequence can be split between them.
+#[derive(Default)]
+enum OscScan {
+    #[default]
+    Ground,
+    Esc,
+    Osc(Vec<u8>),
+    /// ESC inside an OSC: maybe the start of the ST terminator (ESC \).
+    OscEsc(Vec<u8>),
+}
+
+impl OscScan {
+    const MAX: usize = 4096;
+
+    /// Feed bytes; `done` gets the body of every OSC sequence completed in them.
+    fn scan(&mut self, bytes: &[u8], mut done: impl FnMut(&[u8])) {
+        for &b in bytes {
+            *self = match (std::mem::take(self), b) {
+                (OscScan::Ground, 0x1b) => OscScan::Esc,
+                (OscScan::Ground, _) => OscScan::Ground,
+                (OscScan::Esc, b']') => OscScan::Osc(Vec::new()),
+                (OscScan::Esc, 0x1b) => OscScan::Esc,
+                (OscScan::Esc, _) => OscScan::Ground,
+                (OscScan::Osc(body), 0x07) => {
+                    done(&body);
+                    OscScan::Ground
+                }
+                (OscScan::Osc(body), 0x1b) => OscScan::OscEsc(body),
+                (OscScan::Osc(mut body), b) => {
+                    if body.len() < Self::MAX {
+                        body.push(b);
+                    }
+                    OscScan::Osc(body)
+                }
+                (OscScan::OscEsc(body), b'\\') => {
+                    done(&body);
+                    OscScan::Ground
+                }
+                (OscScan::OscEsc(_), b']') => OscScan::Osc(Vec::new()),
+                (OscScan::OscEsc(_), _) => OscScan::Ground,
+            };
+        }
+    }
+}
+
+/// Directory from an OSC body: `7;file://host/path` (percent-encoded) or `9;9;"C:\path"`.
+fn osc_cwd(body: &[u8]) -> Option<std::path::PathBuf> {
+    let s = std::str::from_utf8(body).ok()?;
+    let path = if let Some(rest) = s.strip_prefix("9;9;") {
+        rest.trim_matches('"').to_string()
+    } else {
+        let url = s.strip_prefix("7;")?;
+        let rest = url.strip_prefix("file://")?;
+        let path = &rest[rest.find('/')?..];
+        let decoded = percent_decode(path)?;
+        // file:///C:/Users -> C:/Users on Windows.
+        match decoded.as_bytes() {
+            [b'/', d, b':', ..] if cfg!(windows) && d.is_ascii_alphabetic() => decoded[1..].to_string(),
+            _ => decoded,
+        }
+    };
+    (!path.is_empty()).then(|| std::path::PathBuf::from(path))
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 pub struct SpawnOpts<'a> {
@@ -116,12 +201,35 @@ impl Pane {
             writer,
             master: pair.master,
             pid: child.process_id(),
+            reported_cwd: None,
+            osc: OscScan::default(),
             child,
         })
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
+        let mut cwd = None;
+        self.osc.scan(bytes, |body| {
+            if let Some(dir) = osc_cwd(body) {
+                cwd = Some(dir);
+            }
+        });
+        if cwd.is_some() {
+            self.reported_cwd = cwd;
+        }
         self.parser.advance(&mut self.term, bytes);
+    }
+
+    /// The shell's current directory: what it last reported (OSC 7 / 9;9), else on
+    /// Linux the shell process's cwd. Only existing local directories count, so a
+    /// path reported from inside ssh or WSL is skipped.
+    pub fn current_dir(&self) -> Option<std::path::PathBuf> {
+        let reported = self.reported_cwd.clone().filter(|d| d.is_dir());
+        #[cfg(target_os = "linux")]
+        let reported = reported.or_else(|| {
+            std::fs::read_link(format!("/proc/{}/cwd", self.pid?)).ok().filter(|d| d.is_dir())
+        });
+        reported
     }
 
     pub fn write(&mut self, bytes: &[u8]) {
@@ -372,5 +480,86 @@ impl Tab {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OscScan, osc_cwd};
+    use std::path::PathBuf;
+
+    fn scan_all(chunks: &[&[u8]]) -> Vec<Vec<u8>> {
+        let mut s = OscScan::default();
+        let mut out = Vec::new();
+        for c in chunks {
+            s.scan(c, |b| out.push(b.to_vec()));
+        }
+        out
+    }
+
+    #[test]
+    fn finds_osc_split_across_reads_with_both_terminators() {
+        let got = scan_all(&[b"ab\x1b]9;9;\"C:\\Us", b"ers\"\x1b", b"\\x\x1b[0m\x1b]7;file://h/tmp\x07"]);
+        assert_eq!(got, vec![br#"9;9;"C:\Users""#.to_vec(), b"7;file://h/tmp".to_vec()]);
+    }
+
+    #[test]
+    fn parses_cwd_reports() {
+        assert_eq!(osc_cwd(br#"9;9;"C:\Users\me""#), Some(PathBuf::from(r"C:\Users\me")));
+        assert_eq!(osc_cwd(b"7;file://host/home/me/my%20dir"), Some(PathBuf::from("/home/me/my dir")));
+        assert_eq!(osc_cwd(b"8;;https://example.com"), None);
+        assert_eq!(osc_cwd(b"0;title"), None);
+    }
+
+    /// Real PowerShell through ConPTY: after `cd`, the prompt reports the new directory.
+    /// Slow (starts a shell), so run it with `cargo test -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn powershell_reports_cwd_through_conpty() {
+        use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+        use std::io::{Read, Write};
+        use std::time::{Duration, Instant};
+
+        let mut cfg: crate::config::Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        cfg.terminal.shell = "powershell.exe".into();
+        let (shell, args) = cfg.terminal.command();
+        let pair = native_pty_system().openpty(PtySize { rows: 30, cols: 120, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut cmd = CommandBuilder::new(shell);
+        cmd.args(&args);
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let mut writer = pair.master.take_writer().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut scan = OscScan::default();
+        let mut seen = Vec::new();
+        let start = Instant::now();
+        let mut sent = false;
+        while start.elapsed() < Duration::from_secs(20) {
+            if let Ok(bytes) = rx.recv_timeout(Duration::from_millis(200)) {
+                // ConPTY asks for the cursor position at startup and waits for the answer.
+                if bytes.windows(4).any(|w| w == b"\x1b[6n") {
+                    writer.write_all(b"\x1b[1;1R").unwrap();
+                }
+                scan.scan(&bytes, |b| seen.extend(osc_cwd(b)));
+            }
+            if !sent && !seen.is_empty() {
+                writer.write_all(b"cd C:\\Windows\r").unwrap();
+                sent = true;
+            }
+            if seen.iter().any(|d| d == std::path::Path::new(r"C:\Windows")) {
+                break;
+            }
+        }
+        let _ = child.kill();
+        assert!(seen.iter().any(|d| d == std::path::Path::new(r"C:\Windows")), "reported: {seen:?}");
     }
 }

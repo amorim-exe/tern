@@ -35,6 +35,12 @@ line_height = 1.2
 shell = "auto"
 args = []
 scrollback = 2000          # lines per tab; main RAM lever
+# New tabs and splits start in the current pane's directory (else in home).
+inherit_cwd = true
+# PowerShell: wrap your prompt so it reports the current directory (OSC 9;9), which
+# inherit_cwd needs there. Your profile and prompt still load as usual.
+# Other shells: Linux works without setup; elsewhere have the prompt emit OSC 7.
+shell_integration = true
 
 [status_bar]
 enabled = true

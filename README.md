@@ -5,7 +5,9 @@ No Electron, no GPU driver dependency: winit + softbuffer CPU rendering, alacrit
 
 - ~2.2 MB binary, ~30 MB RAM
 - Tabs in the title bar, Windows or macOS (traffic light) window buttons
-- Split panes with draggable dividers
+- Split panes with draggable dividers; new tabs and splits open in the current directory (PowerShell reports it automatically, Linux shells need no setup)
+- Mouse reporting for htop, vim, tmux and friends (hold Shift to select text instead); double click selects a word, triple click a line
+- Italic text (synthetic, works with any font)
 - Clickable URLs (Ctrl+click), including OSC 8 hyperlinks
 - Search in scrollback (Ctrl+Shift+F), plain text or regex, smart case
 - Command palette (Ctrl+Shift+P): fuzzy-search every action and theme

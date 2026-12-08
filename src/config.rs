@@ -44,6 +44,8 @@ pub struct TerminalCfg {
     pub shell: String,
     pub args: Vec<String>,
     pub scrollback: usize,
+    pub inherit_cwd: bool,
+    pub shell_integration: bool,
 }
 
 #[derive(Deserialize, Clone)]
@@ -217,17 +219,59 @@ pub fn home_dir() -> Option<PathBuf> {
 impl TerminalCfg {
     /// Shell program and arguments, resolving `shell = "auto"` per platform.
     pub fn command(&self) -> (String, Vec<String>) {
-        if self.shell != "auto" && !self.shell.is_empty() {
-            return (self.shell.clone(), self.args.clone());
-        }
-        if cfg!(windows) {
+        let (shell, mut args) = if self.shell != "auto" && !self.shell.is_empty() {
+            (self.shell.clone(), self.args.clone())
+        } else if cfg!(windows) {
             let args = if self.args.is_empty() { vec!["-NoLogo".to_string()] } else { self.args.clone() };
             ("powershell.exe".into(), args)
         } else {
             let sh = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
             (sh, self.args.clone())
+        };
+        if self.shell_integration && is_powershell(&shell) && !runs_command(&args) {
+            args.extend(["-NoExit".into(), "-EncodedCommand".into(), encode_ps(PS_INTEGRATION)]);
+        }
+        (shell, args)
+    }
+}
+
+/// Wraps the user's prompt (after their profile loaded it) so every prompt also emits
+/// OSC 9;9 with the current directory, like Windows Terminal's recipe. PowerShell's
+/// `cd` doesn't change the process cwd, so this is the only way to know it.
+const PS_INTEGRATION: &str = r#"$global:__TernPrompt = $function:prompt
+function global:prompt {
+  $l = $executionContext.SessionState.Path.CurrentLocation
+  $p = & $global:__TernPrompt
+  if ($l.Provider.Name -eq 'FileSystem') { "$([char]27)]9;9;`"$($l.ProviderPath)`"$([char]27)\" + $p } else { $p }
+}"#;
+
+fn is_powershell(shell: &str) -> bool {
+    let name = shell.rsplit(['\\', '/']).next().unwrap_or(shell).to_ascii_lowercase();
+    matches!(name.trim_end_matches(".exe"), "powershell" | "pwsh")
+}
+
+/// The user's args already run something (then PowerShell would exit after it, or
+/// they wired up their own setup): leave them alone.
+fn runs_command(args: &[String]) -> bool {
+    const OPTS: &[&str] = &["c", "command", "e", "ec", "enc", "encodedcommand", "f", "file", "noexit"];
+    args.iter().any(|a| {
+        let a = a.to_ascii_lowercase();
+        a.starts_with(['-', '/']) && OPTS.contains(&a.trim_start_matches(['-', '/']))
+    })
+}
+
+/// -EncodedCommand takes base64 of UTF-16LE, which sidesteps all quoting.
+fn encode_ps(script: &str) -> String {
+    const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() { B64[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' });
         }
     }
+    out
 }
 
 /// Status bar disk: "auto" = system drive (Windows) or "/" (Unix).
@@ -379,5 +423,28 @@ mod tests {
         // Keys of another section are left alone.
         let t = "[a]\nx = 1\n[b]\nx = 2\n";
         assert_eq!(set_in(t, "b", "x", "3"), "[a]\nx = 1\n[b]\nx = 3\n");
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::{TerminalCfg, encode_ps, runs_command};
+
+    #[test]
+    fn base64_utf16() {
+        assert_eq!(encode_ps("a"), "YQA=");
+        assert_eq!(encode_ps("ab"), "YQBiAA==");
+        assert_eq!(encode_ps("abc"), "YQBiAGMA");
+    }
+
+    #[test]
+    fn integration_only_for_plain_powershell() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(runs_command(&args(&["-NoLogo", "-Command", "ls"])));
+        assert!(runs_command(&args(&["-c", "ls"])));
+        assert!(!runs_command(&args(&["-NoLogo", "-NoProfile"])));
+        let cfg = |shell: &str| TerminalCfg { shell: shell.into(), args: vec![], scrollback: 0, inherit_cwd: true, shell_integration: true };
+        assert!(cfg("pwsh.exe").command().1.contains(&"-EncodedCommand".to_string()));
+        assert!(!cfg("cmd.exe").command().1.contains(&"-EncodedCommand".to_string()));
     }
 }

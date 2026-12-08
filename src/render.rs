@@ -66,8 +66,9 @@ impl Canvas<'_> {
     }
 
     /// Alpha-blend a glyph coverage bitmap in `color`. `x`,`baseline` are the pen position.
-    fn glyph(&mut self, fonts: &mut Fonts, c: char, bold: bool, x: i32, baseline: i32, color: u32, clip: (i32, i32)) {
-        let g = fonts.glyph(c, bold);
+    #[allow(clippy::too_many_arguments)]
+    fn glyph(&mut self, fonts: &mut Fonts, c: char, (bold, italic): (bool, bool), x: i32, baseline: i32, color: u32, clip: (i32, i32)) {
+        let g = fonts.glyph(c, bold, italic);
         let gx = x + g.xmin;
         let gy = baseline - g.h as i32 - g.ymin;
         let (fr, fg, fb) = ((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
@@ -112,7 +113,7 @@ impl Canvas<'_> {
                 break;
             }
             if c != ' ' {
-                self.glyph(fonts, c, false, pen, baseline, color, clip);
+                self.glyph(fonts, c, (false, false), pen, baseline, color, clip);
             }
             pen += cw;
         }
@@ -232,9 +233,9 @@ pub fn draw_terminal(cv: &mut Canvas, fonts: &mut Fonts, theme: &Theme, pane: &P
         if flags.contains(Flags::HIDDEN) {
             continue;
         }
-        let bold = flags.contains(Flags::BOLD);
+        let style = (flags.contains(Flags::BOLD), flags.contains(Flags::ITALIC));
         if cell.c != ' ' && cell.c != '\t' && !crate::builtin::draw(cv, cell.c, x, y, cw, ch, fg) {
-            cv.glyph(fonts, cell.c, bold, x, y + fonts.baseline, fg, (y, y + ch));
+            cv.glyph(fonts, cell.c, style, x, y + fonts.baseline, fg, (y, y + ch));
         }
         if link || flags.intersects(Flags::ALL_UNDERLINES) {
             cv.fill(x, y + fonts.baseline + 2, width, 1, fg);
@@ -291,8 +292,8 @@ fn draw_cursor(
             cv.fill(x, y, cw, ch, cc);
             let cell = &pane.term.grid()[cursor.point];
             if cell.c != ' ' && !crate::builtin::draw(cv, cell.c, x, y, cw, ch, default_bg) {
-                let bold = cell.flags.contains(Flags::BOLD);
-                cv.glyph(fonts, cell.c, bold, x, y + fonts.baseline, default_bg, (y, y + ch));
+                let style = (cell.flags.contains(Flags::BOLD), cell.flags.contains(Flags::ITALIC));
+                cv.glyph(fonts, cell.c, style, x, y + fonts.baseline, default_bg, (y, y + ch));
             }
         }
     }

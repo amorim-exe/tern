@@ -11,6 +11,7 @@ mod render;
 mod status;
 mod tab;
 mod search;
+mod mouse;
 mod settings;
 mod url;
 
@@ -88,6 +89,10 @@ struct App {
     mouse: (f64, f64),
     /// Pane where a mouse selection is in progress.
     selecting: Option<u64>,
+    /// Button held down while an app gets mouse events: (pane, xterm button).
+    mouse_btn: Option<(u64, u8)>,
+    /// Last cell reported as motion, so moving within a cell sends nothing.
+    mouse_cell: Option<(usize, usize)>,
     drag: Option<DividerDrag>,
     hover_url: Option<HoverUrl>,
     /// Find-in-scrollback box (Ctrl+Shift+F), bound to one pane.
@@ -153,6 +158,8 @@ impl App {
             mods: ModifiersState::empty(),
             mouse: (0.0, 0.0),
             selecting: None,
+            mouse_btn: None,
+            mouse_cell: None,
             drag: None,
             hover_url: None,
             search: None,
@@ -345,11 +352,13 @@ impl App {
         let id = self.next_id;
         self.next_id += 1;
         let (shell, args) = self.cfg.terminal.command();
+        // Start where the focused pane is (if known), else --cwd, else home.
+        let here = self.cfg.terminal.inherit_cwd.then(|| self.active_pane().and_then(|p| p.current_dir())).flatten();
         let opts = SpawnOpts {
             shell: &shell,
             args: &args,
             scrollback: self.cfg.terminal.scrollback,
-            cwd: self.cwd.clone().or_else(config::home_dir),
+            cwd: here.or_else(|| self.cwd.clone()).or_else(config::home_dir),
         };
         match Pane::spawn(id, opts, size, self.proxy.clone()) {
             Ok(p) => Some(p),
@@ -490,6 +499,86 @@ impl App {
         let side = if rx % cw > cw / 2.0 { Side::Right } else { Side::Left };
         let offset = pane.term.grid().display_offset() as i32;
         Some((Point::new(Line(row as i32 - offset), Column(col)), side))
+    }
+
+    /// Screen cell (col, row) under (x, y) in pane `id`, clamped to the pane: what apps see.
+    fn cell_in(&self, id: u64, x: f64, y: f64) -> Option<(usize, usize)> {
+        let (p, _) = self.point_in(id, x, y)?;
+        let offset = self.tabs[self.active].root().find(id)?.term.grid().display_offset() as i32;
+        Some((p.column.0, (p.line.0 + offset) as usize))
+    }
+
+    /// Pane under (x, y) whose app has mouse reporting on. Shift bypasses it, so you
+    /// can still select text in htop or vim.
+    fn mouse_app(&self, x: f64, y: f64) -> Option<u64> {
+        if self.mods.shift_key() || self.palette.is_some() || self.settings.is_some() {
+            return None;
+        }
+        let (id, _) = self.pane_at(x, y)?;
+        let pane = self.tabs[self.active].root().find(id)?;
+        pane.term.mode().intersects(TermMode::MOUSE_MODE).then_some(id)
+    }
+
+    /// Send a mouse event to pane `id` if its app asked for this kind of event.
+    fn send_mouse(&mut self, id: u64, button: u8, pressed: bool, motion: bool, x: f64, y: f64) {
+        let Some((col, row)) = self.cell_in(id, x, y) else { return };
+        if motion {
+            if self.mouse_cell == Some((col, row)) {
+                return;
+            }
+            self.mouse_cell = Some((col, row));
+        }
+        let mods = mouse::mods(self.mods);
+        let Some(pane) = self.pane_mut(id) else { return };
+        let mode = *pane.term.mode();
+        if !mouse::wants(mode, button, motion) {
+            return;
+        }
+        if let Some(bytes) = mouse::encode(button, pressed, motion, mods, col, row, mode) {
+            pane.write(&bytes);
+        }
+    }
+
+    /// Button press/release over the terminal, for apps with mouse reporting.
+    /// Returns true if the event went to the app.
+    fn mouse_button_to_app(&mut self, button: MouseButton, state: ElementState, hit: Hit) -> bool {
+        let b = match button {
+            MouseButton::Left => mouse::LEFT,
+            MouseButton::Middle => mouse::MIDDLE,
+            MouseButton::Right => mouse::RIGHT,
+            _ => return false,
+        };
+        let (x, y) = self.mouse;
+        if state == ElementState::Released {
+            return match self.mouse_btn {
+                Some((id, held)) if held == b => {
+                    self.mouse_btn = None;
+                    self.send_mouse(id, b, false, false, x, y);
+                    true
+                }
+                _ => false,
+            };
+        }
+        if hit != Hit::Terminal || self.divider_at(x, y).is_some() {
+            return false;
+        }
+        let Some(id) = self.mouse_app(x, y) else { return false };
+        // Ctrl+click on a link still opens it.
+        if b == mouse::LEFT && self.mods.control_key() {
+            self.update_hover_url();
+            if self.hover_url.is_some() {
+                return false;
+            }
+        }
+        self.focus_pane(id);
+        if let Some(p) = self.pane_mut(id) {
+            p.term.selection = None;
+        }
+        self.mouse_cell = self.cell_in(id, x, y);
+        self.mouse_btn = Some((id, b));
+        self.send_mouse(id, b, true, false, x, y);
+        self.redraw();
+        true
     }
 
     /// Recompute the Ctrl+hover link. Returns true if it changed.
@@ -1020,6 +1109,10 @@ impl App {
             self.resize_all();
             return;
         }
+        if let Some((id, b)) = self.mouse_btn {
+            self.send_mouse(id, b, true, true, x, y);
+            return;
+        }
         if let Some(id) = self.selecting {
             if let Some((p, side)) = self.point_in(id, x, y) {
                 if let Some(sel) = self.pane_mut(id).and_then(|pane| pane.term.selection.as_mut()) {
@@ -1030,6 +1123,11 @@ impl App {
             return;
         }
         let hit = self.layout().hit(x, y);
+        if hit == Hit::Terminal {
+            if let Some(id) = self.mouse_app(x, y) {
+                self.send_mouse(id, mouse::NONE, true, true, x, y);
+            }
+        }
         let hover = (hit != Hit::Terminal && !matches!(hit, Hit::Resize(_) | Hit::StatusBar)).then_some(hit);
         if hover != self.hover {
             self.hover = hover;
@@ -1240,6 +1338,9 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::MouseInput { state, button, .. } => {
                 let (x, y) = self.mouse;
                 let hit = self.layout().hit(x, y);
+                if self.mouse_button_to_app(button, state, hit) {
+                    return;
+                }
                 match (button, state) {
                     (MouseButton::Left, ElementState::Pressed) => match hit {
                         Hit::Resize(dir) => {
@@ -1332,11 +1433,24 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 let (x, y) = self.mouse;
+                if let Some(id) = self.mouse_app(x, y) {
+                    let b = if lines > 0 { mouse::WHEEL_UP } else { mouse::WHEEL_DOWN };
+                    for _ in 0..lines.abs() {
+                        self.send_mouse(id, b, true, false, x, y);
+                    }
+                    return;
+                }
                 let id = self.pane_at(x, y).map(|(id, _)| id).or(self.tabs.get(self.active).map(|t| t.focused));
                 let Some(pane) = id.and_then(|id| self.pane_mut(id)) else { return };
-                if pane.term.mode().contains(TermMode::ALT_SCREEN) {
-                    // Full-screen apps (vim, less): send arrow keys instead of scrolling.
-                    let key: &[u8] = if lines > 0 { b"\x1b[A" } else { b"\x1b[B" };
+                let mode = *pane.term.mode();
+                if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+                    // Full-screen apps without mouse reporting (less, man): arrow keys instead.
+                    let key: &[u8] = match (lines > 0, mode.contains(TermMode::APP_CURSOR)) {
+                        (true, true) => b"\x1bOA",
+                        (true, false) => b"\x1b[A",
+                        (false, true) => b"\x1bOB",
+                        (false, false) => b"\x1b[B",
+                    };
                     for _ in 0..lines.abs() {
                         pane.write(key);
                     }
